@@ -1,0 +1,258 @@
+[中文](README.md) | **English**
+
+# API-DOC-GO (Server)
+
+**API-DOC-GO** is a lightweight API documentation and collaboration tool. This repository is its **server + web collaboration side**: a Go (gin + gorm) backend and a Vue 3 frontend, with Markdown docs, projects and groups for organizing APIs, environments, import/export — plus **PAT authentication and incremental bidirectional sync** for the
+[desktop client](https://github.com/leihenshang/api-doc-go-client).
+
+| Repository | Purpose |
+|---|---|
+| **api-doc-go** (this repo) | Server + web: projects / members / permissions, APIs and docs, variables, import/export, PAT, sync, read-only sharing |
+| [api-doc-go-client](https://github.com/leihenshang/api-doc-go-client) | Desktop client: debug and author local collections (plain-text YAML), optionally bound to a project here for sync |
+| [api-doc-go-share](https://github.com/leihenshang/api-doc-go-share) | Rules shared by both sides: collection format, variable resolution, code generation, OpenAPI / Postman conversion, sync protocol |
+
+> The old PHP (`backend/`) and Vue2 (`front/`) code is kept for historical reference only. It is no longer maintained —
+> do not build on it.
+
+## Features
+
+- Markdown editing with live preview for APIs and docs, organized by project and group, with drag-to-reorder and a
+  trash (batch restore / permanent delete)
+- API detail sections mirror the desktop client: params / headers / body (with field table and notes) / auth /
+  request settings / scripts / assertions / response params / response examples
+- Multiple response examples rendered by `content_type`, response field documentation, API lifecycle (status + version)
+- Project members and permissions: owner / read-write / read-only, with a matrix down to "query / update / delete /
+  view plaintext variables"
+- Environment variables (secrets masked) and request-level variable substitution, with multiple environments per project
+- Import / export: OpenAPI 3.0, Postman, Bruno, Markdown, self-contained HTML, api-doc-go collection bundles
+- Code generation (cURL / fetch / axios / Go / Python), built-in mock, online debug proxy, contract check (read-only diff)
+- Revision snapshots for APIs and docs: list, field-level diff, rollback
+- Read-only share links (token + expiry), global search, bilingual UI
+- **PAT authentication** and **incremental sync** for the client (`change_log` stream + cursor, `ext_uid` for offline
+  identity, idempotent `op_id`)
+- SQLite (default, pure Go driver, no CGO) or PostgreSQL; built-in SQL migrations in matching up/down pairs
+
+## Screenshots
+
+Login:
+
+![Login](doc/web-ui-review-2026-10-18/screenshots/01-login.png)
+
+Project list:
+
+![Projects](doc/web-ui-review-2026-10-18/screenshots/02-projects.png)
+
+API detail (tree on the left, sectioned view on the right — same information structure as the desktop client):
+
+![API detail](doc/web-ui-review-2026-10-18/screenshots/05-api-detail.png)
+
+Variables and environments:
+
+![Variables](doc/web-ui-review-2026-10-18/screenshots/09-variables.png)
+
+More screens in [`doc/web-ui-review-2026-10-18/screenshots/`](doc/web-ui-review-2026-10-18/screenshots/).
+
+## Deployment
+
+### Docker Compose (recommended)
+
+One container serves both the Go backend and the built frontend, so a single port is all you need:
+
+```bash
+cp .env.example .env        # set your own ADMIN_PASSWORD and JWT_SECRET
+docker compose up -d --build
+# Open http://localhost:9090 and log in with the admin account from .env
+```
+
+`docker-compose.yml` uses `:?` to require both variables — under `GIN_MODE=release` the server **refuses to start with
+an empty password or secret**, so demo credentials never leak into an internal network. Data lands in the
+`apidoc-data` (SQLite) and `apidoc-uploads` (uploaded files) volumes.
+
+### Single container with `docker run`
+
+```bash
+docker build -t apidoc-go:latest .
+docker run -d --name apidoc -p 9090:9090 \
+  -e ADMIN_PASSWORD='change-me' -e JWT_SECRET='change-me-to-a-long-random-string' \
+  -v apidoc-data:/app/data -v apidoc-uploads:/app/uploads \
+  apidoc-go:latest
+```
+
+The image already sets `PORT=9090 DB_DRIVER=sqlite DB_DSN=/app/data/apidoc.db WEB_DIR=/app/web UPLOAD_DIR=/app/uploads`
+and ships an `/api/health` health check.
+
+### From source or a binary
+
+```bash
+cd server
+./bin/run.sh start        # loads bin/env.test by default: port 9090, SQLite, admin/admin123
+./bin/run.sh status       # start | stop | restart | status | build
+ENV_FILE=config/prod.env ./bin/run.sh start   # use another env file
+```
+
+Or without the script:
+
+```bash
+cd server && go run ./cmd/server
+```
+
+Super admin: created on first start as `admin` (never modified afterwards). In **debug**, if `ADMIN_PASSWORD` is unset a
+random password is generated and printed once when the account is created; in **release** `ADMIN_PASSWORD` must be set
+explicitly **or the server refuses to start**. To reset an existing password:
+
+```bash
+cd server && ADMIN_PASSWORD='new-password' go run ./cmd/seed -force
+```
+
+### Deploying the frontend separately
+
+The server can host the built frontend directly (point `WEB_DIR` at `web/dist`), or you can use nginx:
+
+```bash
+cd web
+npm ci
+npm run build             # output: web/dist
+npm run dev               # dev server: http://localhost:5173, proxies /api and /uploads to the backend
+```
+
+If the frontend and backend are on different origins, allow CORS (`middleware.CORS`) and proxy `/uploads/*` as well.
+
+## Build and checks
+
+```bash
+# Backend
+cd server
+go build ./... && go vet ./... && go test ./...
+go build -trimpath -ldflags "-s -w" -o bin/apiserver ./cmd/server   # static binary (CGO_ENABLED=0)
+
+# Frontend
+cd web
+npm run build             # vue-tsc type check + vite build
+npm run check             # type-check + lint + vitest + build
+npm run dev:start         # start dev in background (.dev.pid/.dev.log); dev:stop / dev:status to manage it
+
+# Full quality gate (same as CI: gofmt / build / vet / test / vue-tsc / eslint / build)
+bash scripts/check.sh
+```
+
+Database migrations run automatically on startup: the SQL under `server/migrations/` is embedded via `embed.FS`, applied
+by version into `schema_migrations`, one transaction per version; an existing database is baselined on first run. Model
+changes must ship matching up/down migrations (`TestMigrationsMatchModels` fails on drift).
+
+## Environment variables (excerpt)
+
+| Variable | Description | Default |
+|---|---|---|
+| `PORT` | Listen port | `9090` |
+| `GIN_MODE` | `debug` / `release` | `debug` |
+| `DB_DRIVER` | `sqlite` / `postgres` | `sqlite` |
+| `DB_DSN` | SQLite file path or PostgreSQL connection string | `data/apidoc.db` |
+| `JWT_SECRET` / `JWT_EXPIRE_HOURS` | JWT secret and TTL; **`JWT_SECRET` is required in release** | - / `24` |
+| `TRUSTED_PROXIES` | Trusted reverse-proxy IPs/CIDRs (comma separated); empty = do not trust `X-Forwarded-For` | empty |
+| `UPLOAD_DIR` | Upload directory | `data/uploads` |
+| `WEB_DIR` | Frontend build directory (when set, the server hosts the SPA) | empty |
+| `ADMIN_NAME` / `ADMIN_PASSWORD` | Seeded super admin; password is required in release | `admin` / random (debug) |
+| `BACKUP_ENABLED` / `BACKUP_INTERVAL_MIN` / `BACKUP_DIR` / `BACKUP_RETENTION` | Built-in backup (SQLite only; `VACUUM INTO` snapshot + rotation) | off / `data/backups` / `7` |
+| `LOG_RETENTION_DAYS` | Operation log retention in days | `70` |
+| `RATE_LIMIT_PER_MIN` / `AUTH_RATE_LIMIT_PER_MIN` | Global and login/register rate limits (per IP per minute, `0` = off) | see `internal/config` |
+
+Full list and defaults live in `server/internal/config`. Precedence: built-in defaults < `config/config.yaml` < environment variables.
+
+## Working with the desktop client
+
+The client treats collections as local files; the server only provides collaboration and a change stream. Once bound,
+**one collection maps to one project** and syncs bidirectionally.
+
+### 1. Create a project
+
+Log in to the web app → **New project**. A project is the boundary for both sync and permissions; the projects listed
+by "Fetch projects" in the client are exactly the ones visible to your account.
+
+### 2. Issue a PAT
+
+Avatar → **Personal center** → **Access tokens** → create:
+
+- Name: name it after the device (e.g. `laptop`) so you can revoke it independently later
+- Scope: choose **sync**; choose "all" if you also need other APIs
+- Expiry: days, `0` means never
+
+After creating it, click the eye icon to reveal the plaintext (`pat_…`) and copy it into the client. The server stores it
+with AES-256-GCM — plaintext never touches the database or `localStorage`, and you can reveal or revoke it at any time.
+Revoking cuts that device off immediately.
+
+### 3. Bind the client
+
+In the client, click `···` on the collection root row → **Sync settings**, fill in the server URL and PAT → **Fetch
+projects** → pick a project → pick a mode → **Link**:
+
+| Mode | Behavior |
+|---|---|
+| Auto (default) | Pull then push for the active collection every 120s |
+| Manual | Runs only when you click "Sync now" |
+| Read-only mirror | Pull only, never push |
+
+> URL rules: loopback addresses (`localhost` / `127.0.0.1`) may use `http`; **non-loopback addresses must use `https`** —
+> otherwise the token would cross the network in plaintext and the client refuses. When proxying to this server, set
+> `TRUSTED_PROXIES` to the proxy address, or rate limiting will bucket everyone under the proxy IP.
+
+### 4. Sync internals (server side)
+
+- **Change stream**: every write to every entity records a `change_log` row (project-level auto-increment cursor).
+  Web changes are recorded too (`device="web"`), so anything edited in the browser reaches the client on its next round.
+- **Identity**: entities carry `ext_uid` (a client-generated UUID), so offline renames and moves keep their identity;
+  `sync_op` is idempotent via `op_id`, making replays safe.
+- **Pull then push**: the client reads `state` for the cursor → `changes` for the delta (paged) → applies it → pushes
+  locally dirty items (precise dirty tracking + tombstones). A cursor gap triggers a full `snapshot`.
+- **Conflicts**: if a push's `base_rev` no longer matches the server's `last_change_id`, the server returns `conflict`
+  with its own version; the client decides which side wins (local copies stay in `.conflicts/`).
+- **Permissions**: reading sync endpoints requires query permission; pushing requires update permission, and a batch
+  containing deletes also requires delete permission. Read-only members get `rejected.forbidden`.
+- **Scope**: groups, APIs, docs, response examples, environments, variables and the field dictionary — seven entity types.
+  Secret variables sync as `enc:v1:` ciphertext encrypted by the client passphrase; the server **stores but never parses
+  it**, and callers without plaintext permission receive a redacted payload.
+- **Images**: the client uploads Markdown images from `/doc-assets/<sha256>` and rewrites them to server URLs, then
+  downloads them back into local `assets/` on pull.
+
+### 5. API versions and compatibility
+
+- Two prefix sets are mounted at once: `/api` (legacy, used by already-released desktop builds) and `/api/v1` (new code
+  and the web frontend).
+- `GET /api/meta` performs capability negotiation; the client checks protocol compatibility when connecting.
+- Authentication accepts both `Authorization: Bearer <JWT>` and a PAT; the JWT path refreshes the principal on every
+  request, so disabling or demoting a user invalidates existing tokens immediately.
+
+## Data and backups
+
+- The database and uploads live under `data/` and `data/uploads/` (inside the container: `/app/data` and `/app/uploads`).
+- Built-in backups are SQLite-only: with `BACKUP_ENABLED=true`, a consistent `VACUUM INTO` snapshot is taken every
+  `BACKUP_INTERVAL_MIN` and `BACKUP_RETENTION` copies are kept. For PostgreSQL, schedule `pg_dump` yourself.
+- **Databases and backups contain plaintext business data (the variable table may hold tokens). Never commit them and
+  never paste them into issues.** `server/.gitignore` already covers `*.db`, `*.db-*`, `*.db.bak*`, `data/backups/` and
+  friends.
+
+## Repository layout
+
+```
+server/           Go backend
+  cmd/server/       entry point (main.go)
+  cmd/seed/         super admin seeding (-force resets the password)
+  internal/
+    config/         config loading (defaults < config file < env vars)
+    database/       GORM connection + migration runner
+    model/          GORM entities
+    dto/            request / response contracts (split per operation)
+    repository/     data access (CRUD only)
+    service/        business logic (transactions, rules, sync pipeline)
+    handler/        HTTP layer
+    router/         route registration
+    middleware/     auth, permission, cors, rate limiting
+    pkg/            response, errcode, page, jwt, logger
+  migrations/       production migrations (sqlite/ and postgres/, up/down pairs)
+web/              Vue 3 frontend (src/{api,router,stores,views,components,types,utils})
+doc/              Design and convention docs (项目开发规范.md is authoritative)
+scripts/          check.sh and other quality gates
+```
+
+## License
+
+MIT (see [LICENSE](./LICENSE)).
