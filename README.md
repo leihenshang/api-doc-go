@@ -1,6 +1,6 @@
-# API-DOC（服务端）
+# API-DOC-GO（服务端）
 
-**API-DOC** 是一套轻量的接口文档协作工具。本仓库是它的**服务端 + Web 协作端**：Go（gin + gorm）后端 +
+**API-DOC-GO** 是一套轻量的接口文档协作工具。本仓库是它的**服务端 + Web 协作端**：Go（gin + gorm）后端 +
 Vue 3 前端，支持 Markdown 文档、按项目 / 分组管理接口、环境变量、导入导出，并为
 [桌面客户端](https://github.com/leihenshang/api-doc-go-client) 提供 **PAT 鉴权 + 增量双向同步** 能力。
 
