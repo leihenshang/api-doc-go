@@ -113,9 +113,9 @@ func (r *Repository) ChangesSince(ctx context.Context, projectID uint64, since i
 }
 
 // GetSyncOp 幂等查询。
-func (r *Repository) GetSyncOp(ctx context.Context, opID string) (*model.SyncOp, error) {
+func (r *Repository) GetSyncOp(ctx context.Context, projectID uint64, opID string) (*model.SyncOp, error) {
 	var e model.SyncOp
-	err := r.db.WithContext(ctx).Where("op_id = ?", opID).First(&e).Error
+	err := r.db.WithContext(ctx).Where("project_id = ? AND op_id = ?", projectID, opID).First(&e).Error
 	if err == gorm.ErrRecordNotFound {
 		return nil, nil
 	}

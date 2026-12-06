@@ -15,9 +15,9 @@ import (
 )
 
 // opCount 统计某条 op 是否留下了幂等记录。
-func hasSyncOp(t *testing.T, f *varFixture, opID string) bool {
+func hasSyncOp(t *testing.T, f *varFixture, projectID uint64, opID string) bool {
 	t.Helper()
-	prev, err := f.s.repo.GetSyncOp(context.Background(), opID)
+	prev, err := f.s.repo.GetSyncOp(context.Background(), projectID, opID)
 	if err != nil {
 		t.Fatalf("GetSyncOp: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestSyncPushRejectedLeavesNoTrace(t *testing.T) {
 	if len(resp.Results) != 1 || resp.Results[0].Status != "rejected" {
 		t.Fatalf("应被 rejected，got %+v", resp.Results)
 	}
-	if hasSyncOp(t, f, "op-rejected") {
+	if hasSyncOp(t, f, f.proj.ID, "op-rejected") {
 		t.Fatal("rejected 的 op 不应留下幂等记录（否则重试永远拿不到重新处理）")
 	}
 	if after := changeCount(t, f); after != before {
@@ -96,7 +96,7 @@ func TestSyncPushOkIsAtomicAndIdempotent(t *testing.T) {
 		t.Fatalf("last_change_id 应等于返回的 ItemRev，got %d vs %d", g.LastChangeID, resp.Results[0].ItemRev)
 	}
 	// 3) 幂等记录
-	if !hasSyncOp(t, f, "op-ok") {
+	if !hasSyncOp(t, f, f.proj.ID, "op-ok") {
 		t.Fatal("成功的 op 必须留下幂等记录")
 	}
 
@@ -151,7 +151,7 @@ func TestSyncPushConflictKeepsIdempotencyRecord(t *testing.T) {
 	if resp.Results[0].ItemRev != cur {
 		t.Fatalf("conflict 应回传服务端当前修订号 %d，got %d", cur, resp.Results[0].ItemRev)
 	}
-	if !hasSyncOp(t, f, "op-c2") {
+	if !hasSyncOp(t, f, f.proj.ID, "op-c2") {
 		t.Fatal("conflict 也要落幂等记录，避免每轮重算")
 	}
 }

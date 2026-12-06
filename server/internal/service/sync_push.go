@@ -48,7 +48,7 @@ func (s *Service) SyncPush(ctx context.Context, userID uint64, typ int8, req *Sy
 	out := make([]SyncOpOut, 0, len(req.Ops))
 	for _, op := range req.Ops {
 		// 幂等
-		if prev, err := s.repo.GetSyncOp(ctx, op.OpID); err == nil && prev != nil {
+		if prev, err := s.repo.GetSyncOp(ctx, req.ProjectID, op.OpID); err == nil && prev != nil {
 			out = append(out, SyncOpOut{
 				OpID: op.OpID, Status: prev.Status, ItemRev: prev.ItemRev, Reason: prev.Reason,
 			})

@@ -25,7 +25,7 @@ Vue 3 前端，支持 Markdown 文档、按项目 / 分组管理接口、环境�
 - 代码生成（cURL / fetch / axios / Go / Python）、内置 Mock、在线调试代理、契约校验（只读 diff）
 - 接口 / 文档修订快照：列表、字段级 diff、回滚
 - 只读分享链接（令牌 + 有效期）、全局搜索、中英双语界面
-- 面向客户端的 **PAT 鉴权**与**增量同步**（`change_log` 流水 + 游标、`ext_uid` 离线身份、按 `op_id` 幂等）
+- 面向客户端的 **PAT 鉴权**与**增量同步**（`change_log` 流水 + 游标、`ext_uid` 离线身份、按 `(project_id, op_id)` 幂等）
 - SQLite（默认，纯 Go 驱动，无 CGO）/ PostgreSQL 双支持；SQL 迁移内置且成对（up/down）
 
 ## 界面预览
@@ -187,7 +187,7 @@ bash scripts/check.sh
 
 - **流水表**：所有实体的写操作都记 `change_log`（项目级自增游标），Web 端改动同样记流水（`device="web"`），
   所以 Web 上改的东西客户端下一轮就能拉到。
-- **身份**：实体带 `ext_uid`（客户端 UUID），离线改名 / 移动不丢身份；`sync_op` 按 `op_id` 幂等，重放安全。
+- **身份**：实体带 `ext_uid`（客户端 UUID），离线改名 / 移动不丢身份；`sync_op` 按 `(project_id, op_id)` 幂等，重放安全且不同项目互不串缓存。
 - **先拉后推**：客户端 `state` 探游标 → `changes` 增量（分页）→ 应用 → 推送本地脏项（精确 dirty + tombstone）。
   游标断层走 `snapshot` 全量对齐。
 - **冲突**：push 的 `base_rev` 与服务端 `last_change_id` 不一致时返回 `conflict` 并附服务端版本，

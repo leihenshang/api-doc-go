@@ -49,8 +49,9 @@ func (ChangeLog) TableName() string { return "change_log" }
 
 // SyncOp push 幂等键：同一 op_id 只处理一次，重复调用返回上次结果。
 type SyncOp struct {
+	// 幂等键按项目隔离：不同项目复用同一个客户端 UID/op_id 时不能互相命中缓存。
 	OpID       string    `gorm:"primaryKey;size:64" json:"op_id"`
-	ProjectID  uint64    `gorm:"column:project_id;not null;index" json:"project_id"`
+	ProjectID  uint64    `gorm:"primaryKey;column:project_id;not null;index" json:"project_id"`
 	Status     string    `gorm:"column:status;size:20;not null" json:"status"`
 	ItemRev    int64     `gorm:"column:item_rev;not null;default:0" json:"item_rev"`
 	Reason     string    `gorm:"column:reason;size:200;not null;default:''" json:"reason"`
