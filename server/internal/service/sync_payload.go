@@ -6,62 +6,26 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"apidoc/internal/model"
+
+	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
 )
 
 // loadPayload 把实体序列化为同步载荷。
 // reveal 表示调用方具备明文权限（审核 H-11）：明文 secret 只对这类调用方下发。
 func (s *Service) loadPayload(ctx context.Context, projectID uint64, entityType, extUID string, reveal bool) (json.RawMessage, error) {
-	switch entityType {
-	case model.SyncTypeGroup:
-		g, err := s.repo.FindGroupByExtUID(ctx, projectID, extUID)
-		if err != nil || g == nil {
-			return nil, errors.New("not found")
-		}
-		p := SyncPayload{Title: g.Title, Priority: g.Priority}
-		if g.PID > 0 {
-			p.PID = s.repo.GroupExtUID(ctx, g.PID)
-		}
-		return json.Marshal(p)
-	case model.SyncTypeAPI:
-		a, err := s.repo.FindApiByExtUID(ctx, projectID, extUID)
-		if err != nil || a == nil {
-			return nil, errors.New("not found")
-		}
-		return json.Marshal(s.apiSyncPayload(ctx, a))
-	case model.SyncTypeDoc:
-		return json.Marshal(s.docSyncPayload(ctx, projectID, extUID))
-	case model.SyncTypeExample:
-		ex, err := s.repo.FindApiReturnSampleByExtUID(ctx, projectID, extUID)
-		if err != nil || ex == nil {
-			return nil, errors.New("not found")
-		}
-		return json.Marshal(s.exampleSyncPayload(ctx, ex))
-	case model.SyncTypeVarEnv:
-		e, err := s.repo.FindVarEnvByExtUID(ctx, projectID, extUID)
-		if err != nil || e == nil {
-			return nil, errors.New("not found")
-		}
-		return json.Marshal(SyncPayload{Name: e.Name})
-	case model.SyncTypeVariable:
-		v, err := s.repo.FindVariableByExtUID(ctx, projectID, extUID)
-		if err != nil || v == nil {
-			return nil, errors.New("not found")
-		}
-		return json.Marshal(s.varSyncPayload(ctx, v, reveal))
-	case model.SyncTypeFieldMapping:
-		fm, err := s.repo.FindFieldMappingByExtUID(ctx, projectID, extUID)
-		if err != nil || fm == nil {
-			return nil, errors.New("not found")
-		}
-		return json.Marshal(fieldMappingSyncPayload(fm))
+	raw, err := s.syncEntityPayload(ctx, projectID, entityType, extUID, reveal)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("unknown type %s", entityType)
+	if raw == nil {
+		return nil, fmt.Errorf("unknown type %s", entityType)
+	}
+	return raw, nil
 }
 
 // exampleSyncPayload 构造响应示例的同步载荷。
@@ -175,27 +139,27 @@ func applyApiExtra(e *model.Api, raw string) {
 			*dst = v
 		}
 	}
-	setStr("headers", &e.HttpRequestHeader)
-	setStr("params", &e.HttpRequestParams)
-	setStr("retType", &e.HttpReturnType)
-	setStr("retParams", &e.HttpReturnParams)
-	setStr("retSample", &e.HttpReturnSample)
-	setStr("desc", &e.Description)
-	setStr("protocol", &e.ProtocolType)
+	setStr(syncapi.ExtraKeyHeaders, &e.HttpRequestHeader)
+	setStr(syncapi.ExtraKeyParams, &e.HttpRequestParams)
+	setStr(syncapi.ExtraKeyRetType, &e.HttpReturnType)
+	setStr(syncapi.ExtraKeyRetParams, &e.HttpReturnParams)
+	setStr(syncapi.ExtraKeyRetSample, &e.HttpReturnSample)
+	setStr(syncapi.ExtraKeyDesc, &e.Description)
+	setStr(syncapi.ExtraKeyProtocol, &e.ProtocolType)
 	// 客户端富字段（S16 扩展）
-	setStr("bodyType", &e.HttpRequestBodyType)
-	setStr("body", &e.HttpRequestBody)
-	setStr("bodyForm", &e.HttpRequestBodyForm)
-	setStr("bodyDescs", &e.HttpRequestBodyDescs)
-	setStr("bodyFields", &e.HttpRequestBodyFields)
-	setStr("auth", &e.HttpAuth)
-	setStr("settings", &e.RequestSettings)
-	setStr("script", &e.HttpScript)
-	setStr("vars", &e.ScriptVars)
-	setStr("asserts", &e.ScriptAsserts)
-	setStr("retContentType", &e.HttpReturnContentType)
+	setStr(syncapi.ExtraKeyBodyType, &e.HttpRequestBodyType)
+	setStr(syncapi.ExtraKeyBody, &e.HttpRequestBody)
+	setStr(syncapi.ExtraKeyBodyForm, &e.HttpRequestBodyForm)
+	setStr(syncapi.ExtraKeyBodyDescs, &e.HttpRequestBodyDescs)
+	setStr(syncapi.ExtraKeyBodyFields, &e.HttpRequestBodyFields)
+	setStr(syncapi.ExtraKeyAuth, &e.HttpAuth)
+	setStr(syncapi.ExtraKeySettings, &e.RequestSettings)
+	setStr(syncapi.ExtraKeyScript, &e.HttpScript)
+	setStr(syncapi.ExtraKeyVars, &e.ScriptVars)
+	setStr(syncapi.ExtraKeyAsserts, &e.ScriptAsserts)
+	setStr(syncapi.ExtraKeyRetContentType, &e.HttpReturnContentType)
 	// API 概述（请求体字段表格与概述需求）：与 bodyFields 一样走「键存在才覆盖、空串清空」。
-	setStr("summary", &e.HttpRequestSummary)
+	setStr(syncapi.ExtraKeySummary, &e.HttpRequestSummary)
 }
 
 // apiSyncPayload 构造 api 条目的同步载荷：名称/方法/URL/分组 + extra 全量原文。
@@ -234,26 +198,26 @@ func (s *Service) apiSyncPayloadWith(ctx context.Context, a *model.Api, groupUID
 	// Extra：把接口全量原文聚合（S11）。值均为 DB 中的 JSON 文本列（空串=未设置），
 	// 客户端按 type 自行解析；新增键时 push 侧（applyUpsert）也要同步接收。
 	extra := map[string]any{
-		"headers":   a.HttpRequestHeader,
-		"params":    a.HttpRequestParams,
-		"retType":   a.HttpReturnType,
-		"retParams": a.HttpReturnParams,
-		"retSample": a.HttpReturnSample,
-		"desc":      a.Description,
-		"protocol":  a.ProtocolType,
+		syncapi.ExtraKeyHeaders:   a.HttpRequestHeader,
+		syncapi.ExtraKeyParams:    a.HttpRequestParams,
+		syncapi.ExtraKeyRetType:   a.HttpReturnType,
+		syncapi.ExtraKeyRetParams: a.HttpReturnParams,
+		syncapi.ExtraKeyRetSample: a.HttpReturnSample,
+		syncapi.ExtraKeyDesc:      a.Description,
+		syncapi.ExtraKeyProtocol:  a.ProtocolType,
 		// 客户端富字段（S16 扩展）回传，键集与 applyApiExtra 严格对齐；空串=该列未设置。
-		"bodyType":       a.HttpRequestBodyType,
-		"body":           a.HttpRequestBody,
-		"bodyForm":       a.HttpRequestBodyForm,
-		"bodyDescs":      a.HttpRequestBodyDescs,
-		"bodyFields":     a.HttpRequestBodyFields,
-		"summary":        a.HttpRequestSummary,
-		"auth":           a.HttpAuth,
-		"settings":       a.RequestSettings,
-		"script":         a.HttpScript,
-		"vars":           a.ScriptVars,
-		"asserts":        a.ScriptAsserts,
-		"retContentType": a.HttpReturnContentType,
+		syncapi.ExtraKeyBodyType:       a.HttpRequestBodyType,
+		syncapi.ExtraKeyBody:           a.HttpRequestBody,
+		syncapi.ExtraKeyBodyForm:       a.HttpRequestBodyForm,
+		syncapi.ExtraKeyBodyDescs:      a.HttpRequestBodyDescs,
+		syncapi.ExtraKeyBodyFields:     a.HttpRequestBodyFields,
+		syncapi.ExtraKeySummary:        a.HttpRequestSummary,
+		syncapi.ExtraKeyAuth:           a.HttpAuth,
+		syncapi.ExtraKeySettings:       a.RequestSettings,
+		syncapi.ExtraKeyScript:         a.HttpScript,
+		syncapi.ExtraKeyVars:           a.ScriptVars,
+		syncapi.ExtraKeyAsserts:        a.ScriptAsserts,
+		syncapi.ExtraKeyRetContentType: a.HttpReturnContentType,
 	}
 	eb, _ := json.Marshal(extra)
 	p.Extra = string(eb)

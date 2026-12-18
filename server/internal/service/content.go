@@ -515,13 +515,14 @@ func apiFromCreate(req dto.ApiCreateReq) *model.Api {
 		FunctionName: req.FunctionName, DevelopLanguage: req.DevelopLanguage, HttpReturnType: req.HttpReturnType,
 		HttpRequestHeader: rawString(req.HttpRequestHeader), HttpRequestParams: rawString(req.HttpRequestParams),
 		HttpReturnParams: rawString(req.HttpReturnParams), HttpReturnSample: rawString(req.HttpReturnSample),
-		// 客户端富字段：原样透传（保存须带回原值，避免整条覆盖清空）。
+		// 结构化列：DTO 传 JSON 值，落库统一成 JSON 文本（空=清空该列）。
+		HttpRequestBodyForm: rawColumn(req.HttpRequestBodyForm), HttpRequestBodyDescs: rawColumn(req.HttpRequestBodyDescs),
+		HttpRequestBodyFields: rawColumn(req.HttpRequestBodyFields), HttpAuth: rawColumn(req.HttpAuth),
+		RequestSettings: rawColumn(req.RequestSettings), HttpScript: rawColumn(req.HttpScript),
+		ScriptVars: rawColumn(req.ScriptVars), ScriptAsserts: rawColumn(req.ScriptAsserts),
+		// 纯文本列。
 		HttpRequestBodyType: req.HttpRequestBodyType, HttpRequestBody: req.HttpRequestBody,
-		HttpRequestBodyForm: req.HttpRequestBodyForm, HttpRequestBodyDescs: req.HttpRequestBodyDescs,
-		HttpRequestBodyFields: req.HttpRequestBodyFields, HttpRequestSummary: req.HttpRequestSummary,
-		HttpAuth: req.HttpAuth, RequestSettings: req.RequestSettings,
-		HttpScript: req.HttpScript, ScriptVars: req.ScriptVars,
-		ScriptAsserts: req.ScriptAsserts, HttpReturnContentType: req.HttpReturnContentType,
+		HttpRequestSummary: req.HttpRequestSummary, HttpReturnContentType: req.HttpReturnContentType,
 		Status: req.Status, Version: strings.TrimSpace(req.Version), DeprecatedAt: req.DeprecatedAt,
 	}
 }
@@ -595,6 +596,16 @@ func (s *Service) applyFieldMapping(ctx context.Context, projectID uint64, a *mo
 
 // rawString 将原始 JSON 转为字符串（空则返回空串）。
 func rawString(r json.RawMessage) string { return string(r) }
+
+// rawColumn 将 DTO 的结构化 JSON 值落成列文本：null/空白统一视为空串（清空该列），
+// 其余原样保留 JSON 文本。
+func rawColumn(r json.RawMessage) string {
+	v := strings.TrimSpace(string(r))
+	if v == "" || v == "null" {
+		return ""
+	}
+	return v
+}
 
 // ---- 文档 ----
 

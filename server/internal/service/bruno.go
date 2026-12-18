@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/leihenshang/api-doc-go-share/collection"
+	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
 
 	"apidoc/internal/dto"
 	"apidoc/internal/model"
@@ -20,35 +21,13 @@ import (
 	"apidoc/internal/repository"
 )
 
-// apiHeaderRow / apiParamRow 与前端 ApiHeader / ApiParam 的 JSON 契约对齐。
-type apiHeaderRow struct {
-	Name        string `json:"name"`
-	Value       string `json:"value"`
-	Description string `json:"description"`
-	// Enabled 行级启用位（Web 详情页的勾选列）：nil 表示启用，只有显式 false 才停用。
-	// 客户端同步载荷同口径（缺键 = 启用），不写 true 以免老数据多出不必要字段。
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
-type apiParamRow struct {
-	FieldName   string `json:"fieldName"`
-	Type        string `json:"type"`
-	Required    bool   `json:"required"`
-	Description string `json:"description"`
-	Example     string `json:"example"`
-	// Enabled 同 apiHeaderRow：nil = 启用，显式 false = 停用（不参与导出/调试发送）。
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
-// bodyFieldRow 请求体字段表格的一行（对齐 Web BodyFieldRow / 客户端 collection.BodyField）。
-// 请求体字段独立存 http_request_body_fields 列，不再与查询参数混在同一张表里。
-type bodyFieldRow struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Required    bool   `json:"required"`
-	Example     string `json:"example,omitempty"`
-	Description string `json:"description,omitempty"`
-}
+// 行结构统一引用共享 syncapi 的类型别名：字段名与 json tag 的唯一真源在
+// api-doc-go-share/syncapi/extra.go，服务端只保留本地惯用名。
+type (
+	apiHeaderRow = syncapi.HeaderRow
+	apiParamRow  = syncapi.ParamRow
+	bodyFieldRow = syncapi.BodyFieldRow
+)
 
 // ImportBruno 导入 Bruno 集合目录。files 为集合内的 yml 文本文件（相对路径 + 内容），
 // 目录（folder.yml）映射为分组，请求文件映射为接口，写入来源 bruno-import。

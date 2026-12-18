@@ -15,6 +15,13 @@ import (
 // SyncProto 当前同步协议版本（能力协商）；真源在 syncapi。
 const SyncProto = syncapi.Proto
 
+// push 逐条结果的状态取值（真源在 syncapi）。
+const (
+	SyncStatusOK       = syncapi.StatusOK
+	SyncStatusConflict = syncapi.StatusConflict
+	SyncStatusRejected = syncapi.StatusRejected
+)
+
 // ServerVersion 服务端版本（能力协商）。
 const ServerVersion = "1.0.0"
 

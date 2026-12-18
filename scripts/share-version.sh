@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 三仓版本一致性门禁（P2-2）：两个下游仓库必须 require 同一个 share 版本，
-# 且该版本必须是 share 仓库里的最新 tag。
+# 三仓版本一致性门禁（P2-2）：两个下游仓库（服务端 + mygo 客户端）必须 require 同一个
+# share 版本，且该版本必须是 share 仓库里的最新 tag。
 #
 #   bash scripts/share-version.sh
 #
@@ -11,7 +11,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVER_GOMOD="$ROOT/server/go.mod"
-CLIENT_GOMOD="$ROOT/../api-doc-go-client/go.mod"
+CLIENT_GOMOD="$ROOT/../api-doc-mygo/go.mod"
 SHARE_DIR="$ROOT/../api-doc-go-share"
 
 req_of() {
@@ -52,13 +52,13 @@ if [[ -f "$CLIENT_GOMOD" ]]; then
         echo "❌ $CLIENT_GOMOD 里找不到 api-doc-go-share 的 require"
         fail=1
     elif [[ "$other" == "$mine" ]]; then
-        echo "✅ 与客户端一致：$other"
+        echo "✅ 与 mygo 客户端一致：$other"
     else
-        echo "❌ 服务端 $mine ≠ 客户端 $other（两端会跑不同版本的共享逻辑）"
+        echo "❌ 服务端 $mine ≠ mygo 客户端 $other（两端会跑不同版本的共享逻辑）"
         fail=1
     fi
 else
-    echo "（跳过）未找到 $CLIENT_GOMOD，无法比对客户端版本"
+    echo "（跳过）未找到 $CLIENT_GOMOD，无法比对 mygo 客户端版本"
 fi
 
 # 工作区模式提示：go.work 存在时实际用的是本地代码，版本号只影响发布

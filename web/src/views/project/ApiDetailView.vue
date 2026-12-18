@@ -207,6 +207,20 @@ function parseObject(raw: string | undefined): Record<string, unknown> {
   }
 }
 
+/**
+ * 富字段 JSON 文本 → 提交值：结构化列统一以 JSON 值（对象/数组）上送，
+ * 空串/null 传 null（服务端视为清空该列）。读取侧仍是服务端返回的 JSON 文本串。
+ */
+function jsonColumnValue(raw: string | undefined): unknown {
+  const s = (raw ?? '').trim()
+  if (!s || s === 'null') return null
+  try {
+    return JSON.parse(s) as unknown
+  } catch {
+    return s
+  }
+}
+
 /** 取字符串字段（缺省空串）。 */
 function str(o: Record<string, unknown>, k: string): string {
   const v = o[k]
@@ -622,6 +636,15 @@ async function save(): Promise<void> {
       ...form,
       // 富字段原样回传：整条覆盖式更新，缺省会把同步来的这些列清空。
       ...ext,
+      // 结构化列以 JSON 值上送（与服务端 DTO 的 json.RawMessage 约定一致）。
+      http_request_body_form: jsonColumnValue(ext.http_request_body_form),
+      http_request_body_descs: jsonColumnValue(ext.http_request_body_descs),
+      http_request_body_fields: jsonColumnValue(ext.http_request_body_fields),
+      http_auth: jsonColumnValue(ext.http_auth),
+      request_settings: jsonColumnValue(ext.request_settings),
+      http_script: jsonColumnValue(ext.http_script),
+      script_vars: jsonColumnValue(ext.script_vars),
+      script_asserts: jsonColumnValue(ext.script_asserts),
       // 清洗：去掉编辑态末尾的占位空行；停用行只在 false 时写 enabled 键（缺省 = 启用）。
       http_request_header: paramsToHeaders(cleanParams(headerRows.value)),
       http_request_params: cleanParams(reqParams.value),

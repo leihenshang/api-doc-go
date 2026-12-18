@@ -1,27 +1,28 @@
 package model
 
-import "time"
+import (
+	"time"
 
-// 同步实体类型（change_log.entity_type / sync ops.type）。
+	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
+)
+
+// 同步实体类型（change_log.entity_type / sync ops.type）：真源在共享 syncapi，
+// 这里只保留服务端惯用名，避免与共享协议各写一份字面量。
 const (
-	SyncTypeGroup = "group"
-	SyncTypeAPI   = "api"
-	SyncTypeDoc   = "doc"
-	// SyncTypeDefaults 集合级公共参数（项目级单例，服务端权威、客户端只读镜像）。
-	SyncTypeDefaults = "defaults"
-	SyncTypeExample  = "example" // 响应示例（api_return_sample）
-	// 变量类同步（S16）：secret 值以客户端密文（enc:v1: 前缀）入库，服务端只存储不解析。
-	SyncTypeVarEnv   = "variable_env" // 环境（variable_env 表）
-	SyncTypeVariable = "variable"     // 变量（variable 表，scope=项目级）
-	// SyncTypeFieldMapping 项目级字段字典（field_mapping 表）：field/type/description，
-	// 客户端用于生成接口返回参数的字段说明。
-	SyncTypeFieldMapping = "field_mapping"
+	SyncTypeGroup        = syncapi.TypeGroup
+	SyncTypeAPI          = syncapi.TypeAPI
+	SyncTypeDoc          = syncapi.TypeDoc
+	SyncTypeDefaults     = syncapi.TypeDefaults
+	SyncTypeExample      = syncapi.TypeExample
+	SyncTypeVarEnv       = syncapi.TypeVarEnv
+	SyncTypeVariable     = syncapi.TypeVariable
+	SyncTypeFieldMapping = syncapi.TypeFieldMapping
 )
 
 // 同步操作。
 const (
-	SyncOpUpsert = "upsert"
-	SyncOpDelete = "delete"
+	SyncOpUpsert = syncapi.OpUpsert
+	SyncOpDelete = syncapi.OpDelete
 )
 
 // Syncable 同步相关列：客户端 uid 与条目版本（= 最近一次 change_log.id）。

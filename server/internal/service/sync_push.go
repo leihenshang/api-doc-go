@@ -80,21 +80,21 @@ func (s *Service) execOp(ctx context.Context, userID uint64, req *SyncPushReq, o
 	var res SyncOpOut
 	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
 		res = s.applyOp(ctx, tx, userID, req, op, writeDisabled)
-		if res.Status != "ok" && res.Status != "conflict" {
+		if res.Status != SyncStatusOK && res.Status != SyncStatusConflict {
 			return errOpRollback
 		}
 		if err := tx.SaveSyncOp(ctx, &model.SyncOp{
 			OpID: op.OpID, ProjectID: req.ProjectID,
 			Status: res.Status, ItemRev: res.ItemRev, Reason: res.Reason,
 		}); err != nil {
-			res = SyncOpOut{OpID: op.OpID, Status: "rejected", Reason: "idempotency record failed"}
+			res = SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "idempotency record failed"}
 			return errOpRollback
 		}
 		return nil
 	})
 	if err != nil && !errors.Is(err, errOpRollback) {
 		// 事务本身失败（提交出错、锁超时等）：不能谎报成功，让客户端重试。
-		return SyncOpOut{OpID: op.OpID, Status: "rejected", Reason: "transaction failed"}
+		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "transaction failed"}
 	}
 	return res
 }
@@ -102,93 +102,29 @@ func (s *Service) execOp(ctx context.Context, userID uint64, req *SyncPushReq, o
 // applyOp 处理单条 push。
 func (s *Service) applyOp(ctx context.Context, r *repository.Repository, userID uint64, req *SyncPushReq, op SyncOpIn, writeDisabled bool) SyncOpOut {
 	if writeDisabled {
-		return SyncOpOut{OpID: op.OpID, Status: "rejected", Reason: "readonly"}
+		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "readonly"}
 	}
-	switch op.Type {
-	case model.SyncTypeGroup, model.SyncTypeAPI, model.SyncTypeDoc, model.SyncTypeExample,
-		model.SyncTypeVarEnv, model.SyncTypeVariable, model.SyncTypeFieldMapping, model.SyncTypeDefaults:
-	default:
-		return SyncOpOut{OpID: op.OpID, Status: "rejected", Reason: "invalid"}
+	e, ok := lookupSyncEntity(op.Type)
+	if !ok {
+		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
 	}
 	if op.UID == "" {
-		return SyncOpOut{OpID: op.OpID, Status: "rejected", Reason: "invalid"}
+		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
 	}
 
-	// 冲突检测：base_rev != last_change_id ⇒ conflict（新建 base_rev=0 允许）
-	var curRev int64
-	var exists bool
-	switch op.Type {
-	case model.SyncTypeDefaults:
-		// 项目级单例、没有独立 revision：按「总是可覆盖」处理（服务端权威）。
-		exists, curRev = false, 0
-	case model.SyncTypeGroup:
-		e, lerr := r.FindGroupByExtUID(ctx, req.ProjectID, op.UID)
-		// P1-3：查询出错（非「不存在」）必须中止，否则会被当成新建导致重复/覆盖
+	// 冲突检测：base_rev != last_change_id ⇒ conflict（新建 base_rev=0 允许）。
+	// 各实体的存在性与版本号由注册表的 locate 提供，不再按类型写 switch。
+	exists, curRev, lerr := e.locate(ctx, r, req.ProjectID, op.UID)
+	if lerr != nil {
 		if out, bad := lookupRejected(op, lerr); bad {
 			return out
-		}
-		if e != nil {
-			exists, curRev = true, e.LastChangeID
-		}
-	case model.SyncTypeAPI:
-		e, lerr := r.FindApiByExtUID(ctx, req.ProjectID, op.UID)
-		// P1-3：查询出错（非「不存在」）必须中止，否则会被当成新建导致重复/覆盖
-		if out, bad := lookupRejected(op, lerr); bad {
-			return out
-		}
-		if e != nil {
-			exists, curRev = true, e.LastChangeID
-		}
-	case model.SyncTypeDoc:
-		e, lerr := r.FindDocByExtUID(ctx, req.ProjectID, op.UID)
-		// P1-3：查询出错（非「不存在」）必须中止，否则会被当成新建导致重复/覆盖
-		if out, bad := lookupRejected(op, lerr); bad {
-			return out
-		}
-		if e != nil {
-			exists, curRev = true, e.LastChangeID
-		}
-	case model.SyncTypeExample:
-		e, lerr := r.FindApiReturnSampleByExtUID(ctx, req.ProjectID, op.UID)
-		// P1-3：查询出错（非「不存在」）必须中止，否则会被当成新建导致重复/覆盖
-		if out, bad := lookupRejected(op, lerr); bad {
-			return out
-		}
-		if e != nil {
-			exists, curRev = true, e.LastChangeID
-		}
-	case model.SyncTypeVarEnv:
-		e, lerr := r.FindVarEnvByExtUID(ctx, req.ProjectID, op.UID)
-		// P1-3：查询出错（非「不存在」）必须中止，否则会被当成新建导致重复/覆盖
-		if out, bad := lookupRejected(op, lerr); bad {
-			return out
-		}
-		if e != nil {
-			exists, curRev = true, e.LastChangeID
-		}
-	case model.SyncTypeVariable:
-		e, lerr := r.FindVariableByExtUID(ctx, req.ProjectID, op.UID)
-		// P1-3：查询出错（非「不存在」）必须中止，否则会被当成新建导致重复/覆盖
-		if out, bad := lookupRejected(op, lerr); bad {
-			return out
-		}
-		if e != nil {
-			exists, curRev = true, e.LastChangeID
-		}
-	case model.SyncTypeFieldMapping:
-		e, lerr := r.FindFieldMappingByExtUID(ctx, req.ProjectID, op.UID)
-		if out, bad := lookupRejected(op, lerr); bad {
-			return out
-		}
-		if e != nil {
-			exists, curRev = true, e.LastChangeID
 		}
 	}
 	if exists && op.BaseRev > 0 && op.BaseRev != curRev {
 		// push 入口已校验 PermUpdate，等价于具备明文权限：冲突回传服务端原文。
 		payload, _ := s.loadPayload(ctx, req.ProjectID, op.Type, op.UID, true)
 		return SyncOpOut{
-			OpID: op.OpID, Status: "conflict", ItemRev: curRev, Server: payload,
+			OpID: op.OpID, Status: SyncStatusConflict, ItemRev: curRev, Server: payload,
 		}
 	}
 
@@ -204,5 +140,5 @@ func lookupRejected(op SyncOpIn, err error) (SyncOpOut, bool) {
 	if err == nil || errors.Is(err, repository.ErrNotFound) {
 		return SyncOpOut{}, false
 	}
-	return SyncOpOut{OpID: op.OpID, Status: "rejected", Reason: "lookup failed"}, true
+	return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "lookup failed"}, true
 }

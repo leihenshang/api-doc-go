@@ -131,35 +131,36 @@ type GroupUpdateReq struct {
 
 // ApiCreateReq 创建接口文档。结构化子数据以原始 JSON 传入，存为文本列。
 type ApiCreateReq struct {
-	ProjectID         uint64          `json:"project_id" binding:"required"`
-	GroupID           uint64          `json:"group_id"`
-	GroupIDSecond     uint64          `json:"group_id_second"`
-	ApiName           string          `json:"api_name" binding:"required"`
-	ProtocolType      string          `json:"protocol_type"`
-	HttpMethodType    string          `json:"http_method_type"`
-	URL               string          `json:"url"`
-	Description       string          `json:"description"`
-	ObjectName        string          `json:"object_name"`
-	FunctionName      string          `json:"function_name"`
-	DevelopLanguage   string          `json:"develop_language"`
-	HttpRequestHeader json.RawMessage `json:"http_request_header"`
-	HttpRequestParams json.RawMessage `json:"http_request_params"`
-	HttpReturnType    string          `json:"http_return_type"`
-	HttpReturnParams  json.RawMessage `json:"http_return_params"`
-	HttpReturnSample  json.RawMessage `json:"http_return_sample"`
-	// 客户端富字段（S16 扩展）：以原始 JSON/文本串透传，Web 只展示/回写、不改语义；
-	// 保存时必须把载入的值原样带回，否则整条覆盖会清空这些列。
+	ProjectID       uint64 `json:"project_id" binding:"required"`
+	GroupID         uint64 `json:"group_id"`
+	GroupIDSecond   uint64 `json:"group_id_second"`
+	ApiName         string `json:"api_name" binding:"required"`
+	ProtocolType    string `json:"protocol_type"`
+	HttpMethodType  string `json:"http_method_type"`
+	URL             string `json:"url"`
+	Description     string `json:"description"`
+	ObjectName      string `json:"object_name"`
+	FunctionName    string `json:"function_name"`
+	DevelopLanguage string `json:"develop_language"`
+	// 结构化列统一以 JSON 值（json.RawMessage）传入，服务端落库时序列化为 JSON 文本；
+	// 不再混用「JSON 值」与「JSON 文本字符串」两种约定。
+	HttpRequestHeader     json.RawMessage `json:"http_request_header"`
+	HttpRequestParams     json.RawMessage `json:"http_request_params"`
+	HttpReturnType        string          `json:"http_return_type"`
+	HttpReturnParams      json.RawMessage `json:"http_return_params"`
+	HttpReturnSample      json.RawMessage `json:"http_return_sample"`
+	HttpRequestBodyForm   json.RawMessage `json:"http_request_body_form"`
+	HttpRequestBodyDescs  json.RawMessage `json:"http_request_body_descs"`
+	HttpRequestBodyFields json.RawMessage `json:"http_request_body_fields"`
+	HttpAuth              json.RawMessage `json:"http_auth"`
+	RequestSettings       json.RawMessage `json:"request_settings"`
+	HttpScript            json.RawMessage `json:"http_script"`
+	ScriptVars            json.RawMessage `json:"script_vars"`
+	ScriptAsserts         json.RawMessage `json:"script_asserts"`
+	// 纯文本列保持 string：请求体类型、请求体原文、API 概述、返回内容类型。
 	HttpRequestBodyType   string `json:"http_request_body_type"`
 	HttpRequestBody       string `json:"http_request_body"`
-	HttpRequestBodyForm   string `json:"http_request_body_form"`
-	HttpRequestBodyDescs  string `json:"http_request_body_descs"`
-	HttpRequestBodyFields string `json:"http_request_body_fields"`
 	HttpRequestSummary    string `json:"http_request_summary"`
-	HttpAuth              string `json:"http_auth"`
-	RequestSettings       string `json:"request_settings"`
-	HttpScript            string `json:"http_script"`
-	ScriptVars            string `json:"script_vars"`
-	ScriptAsserts         string `json:"script_asserts"`
 	HttpReturnContentType string `json:"http_return_content_type"`
 	// 生命周期（RM-04）：status 0 = 新建按已发布 / 更新保持原值；
 	// version 为空时更新保持原值；deprecated_at 由 service 在进入废弃时补当前时间。
