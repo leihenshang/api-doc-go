@@ -1,0 +1,17 @@
+# 统一换行符：仓库内一律 LF，避免 Windows 检出后 shell 脚本在 WSL/Git Bash 报
+# `/usr/bin/env: 'bash\r': No such file or directory`（run.sh 曾因此无法执行）。
+* text=auto eol=lf
+
+# 二进制文件不做换行转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff2 binary
+*.ttf binary
+*.pdf binary
+*.db binary
+
+# shell 脚本必须保持 LF
+*.sh text eol=lf
