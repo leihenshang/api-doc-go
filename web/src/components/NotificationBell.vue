@@ -82,12 +82,18 @@ onMounted(reload)
 .bell {
   display: inline-flex;
   align-items: center;
-  color: var(--app-muted);
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  color: var(--app-text-2, #5c6670);
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .bell:hover {
-  color: var(--app-accent);
+  background: var(--app-hover, #f4f6f8);
+  color: var(--app-text);
 }
 
 .hd {

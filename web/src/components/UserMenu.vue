@@ -75,7 +75,7 @@ function confirmLogout(): void {
   <span class="user-menu">
     <n-dropdown trigger="hover" placement="bottom-end" :options="options" @select="onSelect">
       <span class="account">
-        <n-avatar round :size="28" class="avatar">{{ initials }}</n-avatar>
+        <n-avatar round :size="24" class="avatar">{{ initials }}</n-avatar>
         <span class="who">{{ t('user.hello', { name: user.nickName }) }}</span>
       </span>
     </n-dropdown>
@@ -90,16 +90,27 @@ function confirmLogout(): void {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  padding: 3px 6px 3px 3px;
+  margin-right: -6px;
+  border-radius: 4px;
   cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.account:hover {
+  background: var(--app-hover, #f4f6f8);
 }
 
 .avatar {
-  background: var(--app-accent);
+  background: var(--app-primary, #0f7a41);
   color: #fff;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .who {
-  color: var(--app-text);
-  font-size: 13px;
+  color: var(--app-text-2, #5c6670);
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 </style>

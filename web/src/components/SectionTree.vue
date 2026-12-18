@@ -798,51 +798,55 @@ defineExpose({ reload: refresh })
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 8px 0 12px;
+  height: 40px;
+  padding: 0 10px 0 14px;
   border-bottom: 1px solid var(--app-border);
 }
 
 .gtree-title {
   font-size: 13px;
   font-weight: 600;
+  color: var(--app-text);
 }
 
-/* 计数：圆圈 + 居中数字（与标题文字对齐，配色同品牌绿） */
+/* 计数徽标：浅绿底 + 主色字（设计规范 §4.2） */
 .gtree-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
+  min-width: 18px;
+  height: 18px;
   margin-right: auto;
-  padding: 0 4px;
-  border: 1px solid var(--app-accent);
-  border-radius: 999px;
-  background: rgba(24, 160, 88, 0.1);
-  color: var(--app-accent);
-  font-size: 10px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--app-primary-soft, #e8f5ee);
+  color: var(--app-primary, #0f7a41);
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
 }
 
 .gtree-act {
+  width: 24px;
+  height: 24px;
   color: var(--app-muted);
 }
 
 .gtree-act:hover {
-  color: var(--app-accent);
+  color: var(--app-text);
+  background: var(--app-hover, #f4f6f8);
 }
 
 .gtree-search {
-  padding: 8px 10px;
+  padding: 8px 10px 6px;
 }
 
 .gtree-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 2px 4px 12px;
+  padding: 2px 6px 14px;
 }
 
 .gtree-empty {
@@ -856,9 +860,9 @@ defineExpose({ reload: refresh })
   gap: 4px;
   height: 28px;
   padding-right: 6px;
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12.5px;
   user-select: none;
 }
 
@@ -882,33 +886,42 @@ defineExpose({ reload: refresh })
 }
 
 .gn:hover {
-  background: #eceef1;
+  background: var(--app-hover, #f4f6f8);
 }
 
 .gn--group {
   font-weight: 600;
-  color: #3d444d;
+  color: var(--app-text-2, #5c6670);
+}
+
+.gn--group:hover {
+  color: var(--app-text);
 }
 
 .gn--leaf {
+  color: var(--app-text-2, #5c6670);
+}
+
+.gn--leaf:hover {
   color: var(--app-text);
 }
 
 .gn--active,
 .gn--active:hover {
-  color: var(--app-accent);
-  background: #e3f3e9;
+  color: var(--app-primary, #0f7a41);
+  background: var(--app-primary-soft, #e8f5ee);
+  box-shadow: inset 0 0 0 1px var(--app-primary-soft-border, #c5e6d4);
   font-weight: 600;
 }
 
 .gn-folder {
   flex: 0 0 auto;
-  color: #9aa2ab;
+  color: var(--app-muted, #7d8590);
   font-size: 14px;
 }
 
 .gn--leaf .gn-method {
-  flex: 0 0 52px;
+  flex: 0 0 44px;
 }
 
 .gn-dot {
@@ -947,13 +960,13 @@ defineExpose({ reload: refresh })
   border: 0;
   padding: 0;
   background: none;
-  color: #6b7280;
+  color: var(--app-muted, #7d8590);
   font-size: 14px;
   cursor: pointer;
 }
 
 .gn--group:hover .gn-caret {
-  color: #26292e;
+  color: var(--app-text);
 }
 
 .gn-caret .is-open {
@@ -990,8 +1003,8 @@ defineExpose({ reload: refresh })
 }
 
 .gn-actions button:hover {
-  color: var(--app-accent);
-  background: #fff;
+  color: var(--app-primary, #0f7a41);
+  background: var(--app-panel, #fff);
 }
 
 .gn-actions button[disabled] {

@@ -997,84 +997,86 @@ function exportApi(key: string): void {
 
 <template>
   <n-spin :show="loading" class="req-spin">
-    <div class="req">
-      <header class="req-hd">
-        <n-input
-          v-if="editing"
-          v-model:value="form.api_name"
-          size="small"
-          class="req-name-input"
-          :placeholder="t('api.namePlaceholder')"
-        />
-        <h1 v-else class="req-name">{{ form.api_name || t('tree.unnamedApi') }}</h1>
-        <n-select
-          v-if="editing"
-          v-model:value="groupId"
-          :options="groupOptions"
-          size="small"
-          class="req-group-select"
-          :placeholder="t('api.group')"
-        />
-        <!-- 查看态：请求协议 → 所属分组，依次跟在接口名称后 -->
-        <template v-else>
-          <span v-if="form.protocol_type" class="req-meta">{{ form.protocol_type }}</span>
-          <n-tag size="small" :type="statusTagType" round class="req-status" data-testid="detail.status">
-            {{ statusLabel }}
-          </n-tag>
-          <span v-if="form.version" class="req-meta">{{ form.version }}</span>
-          <span v-if="form.develop_language" class="req-meta">{{ form.develop_language }}</span>
-          <span class="req-meta">{{ groupName }}</span>
-        </template>
-        <template v-if="editing">
-          <n-select
-            v-model:value="form.status"
-            :options="statusOptions"
-            size="small"
-            class="req-status-select"
-            data-testid="detail.statusEdit"
-          />
+    <div class="req-wrap">
+      <div class="req">
+      <header class="req-head">
+        <div class="req-hd">
           <n-input
-            v-model:value="form.version"
+            v-if="editing"
+            v-model:value="form.api_name"
             size="small"
-            class="req-version-input"
-            :placeholder="t('api.versionPlaceholder')"
-            data-testid="detail.version"
+            class="req-name-input"
+            :placeholder="t('api.namePlaceholder')"
           />
-        </template>
+          <h1 v-else class="req-name">{{ form.api_name || t('tree.unnamedApi') }}</h1>
+          <n-select
+            v-if="editing"
+            v-model:value="groupId"
+            :options="groupOptions"
+            size="small"
+            class="req-group-select"
+            :placeholder="t('api.group')"
+          />
+          <!-- 查看态：请求协议 → 状态 → 版本 / 语言 / 分组，依次跟在接口名称后 -->
+          <template v-else>
+            <span v-if="form.protocol_type" class="req-meta req-meta--proto">{{ form.protocol_type }}</span>
+            <n-tag size="small" :type="statusTagType" class="req-status" data-testid="detail.status">
+              {{ statusLabel }}
+            </n-tag>
+            <span v-if="form.version" class="req-meta">{{ form.version }}</span>
+            <span v-if="form.develop_language" class="req-meta">{{ form.develop_language }}</span>
+            <span class="req-meta">{{ groupName }}</span>
+          </template>
+          <template v-if="editing">
+            <n-select
+              v-model:value="form.status"
+              :options="statusOptions"
+              size="small"
+              class="req-status-select"
+              data-testid="detail.statusEdit"
+            />
+            <n-input
+              v-model:value="form.version"
+              size="small"
+              class="req-version-input"
+              :placeholder="t('api.versionPlaceholder')"
+              data-testid="detail.version"
+            />
+          </template>
 
-        <div class="req-ops">
-          <env-picker :project-id="projectId" />
-          <n-button size="small" quaternary :title="t('tryIt.openTitle')" data-testid="detail.tryIt" @click="tryItShow = true">
-            <template #icon><n-icon :component="PlayOutline" /></template>
-            {{ t('tryIt.open') }}
-          </n-button>
-          <n-button size="small" quaternary :title="t('detail.secSettings')" data-testid="detail.settings"
-            @click="showSettings = true">
-            <template #icon><n-icon :component="SettingsOutline" /></template>
-            {{ t('detail.settingsBtn') }}
-          </n-button>
-          <n-button size="small" quaternary :title="t('history.title')" data-testid="detail.history" @click="historyShow = true">
-            <template #icon><n-icon :component="TimeOutline" /></template>
-            {{ t('history.btn') }}
-          </n-button>
-          <n-dropdown trigger="click" :options="codeOptions" @select="showCode">
-            <n-button size="small" quaternary :title="t('detail.codeBtnTitle')">
-              <template #icon><n-icon :component="CodeSlashOutline" /></template>
-              {{ t('detail.codeBtn') }}
+          <div class="req-ops">
+            <env-picker :project-id="projectId" />
+            <n-button size="small" quaternary :title="t('tryIt.openTitle')" data-testid="detail.tryIt" @click="tryItShow = true">
+              <template #icon><n-icon :component="PlayOutline" /></template>
+              {{ t('tryIt.open') }}
             </n-button>
-          </n-dropdown>
-          <n-dropdown trigger="click" :options="exportOptions" @select="exportApi">
-            <n-button size="small" quaternary :title="t('detail.exportBtnTitle')">
-              <template #icon><n-icon :component="DownloadOutline" /></template>
-              {{ t('detail.exportBtn') }}
+            <n-button size="small" quaternary :title="t('detail.secSettings')" data-testid="detail.settings"
+              @click="showSettings = true">
+              <template #icon><n-icon :component="SettingsOutline" /></template>
+              {{ t('detail.settingsBtn') }}
             </n-button>
-          </n-dropdown>
-          <n-button size="small" quaternary :title="t('detail.refreshTitle')" :loading="loading" @click="refreshApi">
-            <template #icon><n-icon :component="RefreshOutline" /></template>
-            {{ t('detail.refreshBtn') }}
-          </n-button>
-        </div>
-      </header>
+            <n-button size="small" quaternary :title="t('history.title')" data-testid="detail.history" @click="historyShow = true">
+              <template #icon><n-icon :component="TimeOutline" /></template>
+              {{ t('history.btn') }}
+            </n-button>
+            <n-dropdown trigger="click" :options="codeOptions" @select="showCode">
+              <n-button size="small" quaternary :title="t('detail.codeBtnTitle')">
+                <template #icon><n-icon :component="CodeSlashOutline" /></template>
+                {{ t('detail.codeBtn') }}
+              </n-button>
+            </n-dropdown>
+            <n-dropdown trigger="click" :options="exportOptions" @select="exportApi">
+              <n-button size="small" quaternary :title="t('detail.exportBtnTitle')">
+                <template #icon><n-icon :component="DownloadOutline" /></template>
+                {{ t('detail.exportBtn') }}
+              </n-button>
+            </n-dropdown>
+            <n-button size="small" quaternary :title="t('detail.refreshTitle')" :loading="loading" @click="refreshApi">
+              <template #icon><n-icon :component="RefreshOutline" /></template>
+              {{ t('detail.refreshBtn') }}
+            </n-button>
+          </div>
+      </div>
 
       <!-- API 概述：URL 上方一行；与客户端一致，空值也给「添加概要…」入口（点它直接进编辑态并聚焦） -->
       <div v-if="editing || canUpdate || form.http_request_summary" class="req-summary">
@@ -1125,7 +1127,7 @@ function exportApi(key: string): void {
             <span v-else class="url-ph">/api/xxx</span>
           </span>
         </div>
-        <n-button v-if="form.url" size="small" quaternary :title="t('detail.copyUrlTitle')" @click="copyText(form.url, 'URL')">
+        <n-button v-if="form.url" size="small" quaternary class="url-copy" :title="t('detail.copyUrlTitle')" @click="copyText(form.url, 'URL')">
           <template #icon><n-icon :component="CopyOutline" /></template>
         </n-button>
 
@@ -1138,6 +1140,7 @@ function exportApi(key: string): void {
           {{ t('common.edit') }}
         </n-button>
       </div>
+      </header>
 
       <!-- 悬浮大纲：收起为小格子，悬停展开，点击跳段 -->
       <div v-if="sections.length > 1" class="req-ol">
@@ -1393,11 +1396,11 @@ function exportApi(key: string): void {
 
         <section class="req-sec" data-sec="sample">
           <div class="sec-hd"><span class="sec-title">{{ t('detail.secSample') }}</span></div>
-          <p class="sec-sub meta">{{ t('detail.sampleOk') }}</p>
+          <p class="sec-sub sample-lbl">{{ t('detail.sampleOk') }}</p>
           <json-block :raw="sample" :empty="t('detail.sampleEmpty')" />
-          <p class="sec-sub meta">{{ t('detail.sampleFail') }}</p>
+          <p class="sec-sub sample-lbl">{{ t('detail.sampleFail') }}</p>
           <json-block :raw="failedSample" empty="" />
-          <p class="meta">{{ t('detail.sampleNote') }}</p>
+          <p class="meta sample-note">{{ t('detail.sampleNote') }}</p>
 
           <!-- 多响应示例：与客户端「保存的响应」互通 -->
           <div v-if="samples.length || canUpdate" class="samples-bar">
@@ -1547,6 +1550,7 @@ function exportApi(key: string): void {
         <n-icon :component="ArrowUpOutline" />
       </button>
     </div>
+    </div>
 
     <!-- 在线调试（RM-01）：服务端代发请求，复用当前环境变量 -->
     <try-it-panel
@@ -1599,29 +1603,58 @@ function exportApi(key: string): void {
   flex-direction: column;
 }
 
-.req {
-  position: relative;
+/* 详情区外衬底（设计规范 §4.1）：灰底上放白色面板，面板独立滚动、圆角 4px。 */
+.req-wrap {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  box-sizing: border-box;
+  padding: 14px 18px;
+  background: var(--app-bg);
 }
 
-/* ---- 名称栏 ---- */
+.req-wrap > .req {
+  box-sizing: border-box;
+}
+
+.req {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--app-panel);
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* ---- 接口头部：标题行 + 动作 + 概述 + 方法/URL 条（设计规范 §4.3） ---- */
+.req-head {
+  flex: 0 0 auto;
+  min-width: 0;
+  border-bottom: 1px solid var(--app-border);
+  padding-bottom: 14px;
+}
+
 .req-hd {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 32px 0;
+  gap: 8px;
+  padding: 14px 18px 0;
+  flex-wrap: wrap;
 }
 
 .req-name {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 24px;
+  color: var(--app-text);
 }
 
 .req-name-input {
@@ -1630,10 +1663,6 @@ function exportApi(key: string): void {
 
 .req-group-select {
   width: 180px;
-  flex: 0 0 auto;
-}
-
-.req-status {
   flex: 0 0 auto;
 }
 
@@ -1647,15 +1676,30 @@ function exportApi(key: string): void {
   flex: 0 0 auto;
 }
 
-/* 查看态的协议 / 分组小胶囊 */
+/* 查看态的协议 / 版本 / 语言 / 分组徽标（4px 圆角，非胶囊；设计规范 §5.2） */
 .req-meta {
   flex: 0 0 auto;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: #f5f6f8;
-  color: var(--app-muted);
-  font-size: 12px;
-  line-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--app-border-strong, #dfe2e8);
+  border-radius: 4px;
+  background: var(--app-panel-sub, #fafbfc);
+  color: var(--app-text-2, #5c6670);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* 协议徽标：等宽小字（http / grpc） */
+.req-meta--proto {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.req-status {
+  flex: 0 0 auto;
 }
 
 .req-ops {
@@ -1663,6 +1707,8 @@ function exportApi(key: string): void {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 /* ---- 多响应示例 ---- */
@@ -1671,10 +1717,23 @@ function exportApi(key: string): void {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 4px;
 }
 .samples-bar .sec-sub {
   margin: 0;
+}
+
+/* 响应样例的两个小标题与说明（设计规范 §5.6：12px 次文字 / 弱色） */
+.sample-lbl {
+  margin: 2px 0 0;
+  color: var(--app-text-2, #5c6670);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sample-note {
+  margin: 0;
+  font-size: 12px;
 }
 .samples-select {
   width: 220px;
@@ -1684,14 +1743,13 @@ function exportApi(key: string): void {
   font-family: var(--font-mono, monospace);
 }
 
-/* ---- URL 栏（Postman 请求行） ---- */
+/* ---- URL 栏（设计规范 §4.3：单行描边容器，方法独立成格 + 分隔线） ---- */
 .req-url {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 32px;
-  border-bottom: 1px solid var(--app-border);
+  padding: 12px 18px 0;
 }
 
 .url-box {
@@ -1699,15 +1757,15 @@ function exportApi(key: string): void {
   min-width: 0;
   display: flex;
   align-items: center;
-  height: 32px;
-  padding: 0 4px;
-  border: 1px solid var(--app-border);
+  height: 34px;
+  border: 1px solid var(--app-border-strong, #dfe2e8);
   border-radius: 4px;
-  background: #fff;
+  background: var(--app-panel-sub, #fafbfc);
+  overflow: hidden;
 }
 
 .url-box--edit:focus-within {
-  border-color: var(--app-accent);
+  border-color: var(--app-primary, #0f7a41);
 }
 
 .url-box :deep(.n-input),
@@ -1718,13 +1776,30 @@ function exportApi(key: string): void {
 }
 
 .url-method {
-  flex: 0 0 96px;
-  width: 96px;
+  flex: 0 0 84px;
+  width: 84px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  border-right: 1px solid var(--app-border);
+  background: var(--app-panel, #fff);
 }
 
 .url-method--static {
-  flex: 0 0 auto;
-  margin: 0 4px 0 8px;
+  flex: 0 0 64px;
+  width: 64px;
+  margin: 0;
+  padding: 0 12px;
+  justify-content: center;
+  background: var(--app-panel, #fff);
+}
+
+/* 查看态方法标签撑满方法格（去掉固定最小宽，避免居中偏移） */
+.url-method--static :deep(.mt) {
+  min-width: 0;
+  width: 100%;
+  height: 20px;
 }
 
 .url-input {
@@ -1734,41 +1809,58 @@ function exportApi(key: string): void {
 
 .url-input :deep(input) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
-/* 查看态 URL：与编辑态输入框同样的字体与内边距，仅去掉输入框外观 */
+/* 查看态 URL：等宽字体 + 变量高亮（设计规范 §4.3） */
 .url-static {
   display: block;
-  padding: 0 7px;
+  padding: 0 12px;
   overflow: hidden;
   color: var(--app-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 30px;
+  font-size: 13px;
+  line-height: 32px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.url-static :deep(.vt-var--value) {
+  color: #b5651d;
+  background: #fdf4e7;
+  border-bottom: 0;
+  border-radius: 3px;
+  padding: 0 3px;
+  font-weight: 500;
 }
 
 .url-ph {
   color: #c2c8ce;
 }
 
+/* URL 行右侧复制按钮：30px 图标按钮（设计规范 §5.8）；取消/保存按钮保持自然宽度 */
+.url-copy {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+}
+
 /* ---- 悬浮大纲 ---- */
+/* 悬浮大纲固定在面板右下角（「返回顶部」上方），不遮挡头部按钮行 */
 .req-ol {
   position: absolute;
-  top: 108px;
-  right: 14px;
+  right: 10px;
+  bottom: 62px;
   z-index: 6;
   padding: 5px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .req-ol:hover {
   border-color: var(--app-border);
   background: #fff;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
 .ol-cells {
@@ -1796,7 +1888,7 @@ function exportApi(key: string): void {
 }
 
 .ol-cell--active {
-  background: var(--app-accent);
+  background: var(--app-primary, #0f7a41);
 }
 
 .ol-list {
@@ -1821,52 +1913,55 @@ function exportApi(key: string): void {
 }
 
 .ol-list li:hover {
-  background: #f2f3f5;
-  color: var(--app-accent);
+  background: var(--app-hover, #f4f6f8);
+  color: var(--app-primary, #0f7a41);
 }
 
 .ol-item--active {
-  color: var(--app-accent);
+  color: var(--app-primary, #0f7a41);
   font-weight: 600;
 }
 
-/* ---- 垂直排列的各段 ---- */
+/* ---- 垂直排列的各段（设计规范 §5.1：1px 分隔线 + 紧凑间距） ---- */
 .req-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 20px 32px 28px;
+  padding: 2px 18px 18px;
 }
 
 .req-sec {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  /* 宽屏铺满：不再限宽居中 —— 左右留白交给 .req-body 的 padding（32px）。
-     参数表/响应示例本来就该占满，限宽反而把右侧空出来一大块。 */
   width: 100%;
+  min-width: 0;
+  padding: 14px 0 2px;
+  border-bottom: 1px solid var(--app-border);
 }
 
-/* 段间分隔：除首段外都加一条上分隔线 */
-.req-sec + .req-sec {
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--app-border);
+.req-sec:last-child {
+  border-bottom: 0;
+  padding-bottom: 6px;
 }
 
 .sec-hd {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  margin-bottom: 0;
 }
 
 .sec-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 20px;
+  color: var(--app-text);
 }
 
 .sec-sub {
   margin: 0;
+  color: var(--app-muted);
   font-size: 12px;
 }
 
@@ -1887,17 +1982,17 @@ function exportApi(key: string): void {
   line-height: 1.7;
 }
 
-/* API 概述：URL 上方一行（查看态纯文本 / 编辑态输入框） */
+/* API 概述：标题行与 URL 条之间的一行（查看态纯文本 / 编辑态输入框） */
 .req-summary {
   flex: 0 0 auto;
-  padding: 10px 20px 0;
+  padding: 8px 18px 0;
 }
 
 .req-summary-text {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.6;
-  color: var(--app-text);
+  color: var(--app-text-2, #5c6670);
 }
 
 /* 查看态概述做成按钮：点文本即编辑（与客户端 RequestBar 同交互） */
@@ -1913,7 +2008,7 @@ function exportApi(key: string): void {
 }
 
 .req-summary-btn:hover:not(:disabled) {
-  color: var(--app-accent);
+  color: var(--app-primary, #0f7a41);
 }
 
 /* 空值占位：弱化成「添加概要…」，避免看起来像已有内容 */
@@ -1925,16 +2020,21 @@ function exportApi(key: string): void {
   cursor: default;
 }
 
-/* 段标题旁的补充徽标（请求体类型 / 返回类型） */
+/* 段标题旁的补充徽标（请求体类型 / 返回内容类型）：等宽小片（设计规范 §5.2） */
 .sec-badge {
-  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
   border: 1px solid var(--app-border);
-  border-radius: 3px;
-  background: #f5f6f8;
-  color: var(--app-muted);
+  border-radius: 4px;
+  background: var(--app-panel-sub, #fafbfc);
+  color: var(--app-text-2, #5c6670);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
-  font-weight: 500;
-  line-height: 16px;
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 /* 请求体：类型 + 格式化 / 复制 / 语法提示 */
@@ -1957,14 +2057,14 @@ function exportApi(key: string): void {
 /* form/multipart 按字段拼出的只读请求数据示例 */
 .body-example {
   margin: 0;
-  padding: 10px 12px;
+  padding: 9px 12px;
   max-height: 220px;
   overflow: auto;
   border: 1px solid var(--app-border);
-  border-radius: 6px;
-  background: #fafbfc;
-  font-size: 12.5px;
-  line-height: 1.6;
+  border-radius: 4px;
+  background: var(--app-panel-sub, #fafbfc);
+  font-size: 12px;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -2047,8 +2147,8 @@ function exportApi(key: string): void {
 /* ---- 返回顶部 ---- */
 .req-top {
   position: absolute;
-  right: 16px;
-  bottom: 24px;
+  right: 14px;
+  bottom: 20px;
   z-index: 6;
   display: inline-flex;
   align-items: center;
@@ -2057,30 +2157,30 @@ function exportApi(key: string): void {
   height: 34px;
   border: 1px solid var(--app-border);
   border-radius: 50%;
-  background: #fff;
+  background: var(--app-panel, #fff);
   color: var(--app-muted);
-  font-size: 18px;
+  font-size: 16px;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .req-top:hover {
-  border-color: var(--app-accent);
-  color: var(--app-accent);
+  border-color: var(--app-primary, #0f7a41);
+  color: var(--app-primary, #0f7a41);
 }
 
 /* ---- 请求代码预览（类名避开 JsonBlock 的 .code-block） ---- */
 .snippet {
   max-height: 420px;
   margin: 0;
-  padding: 12px 14px;
+  padding: 9px 12px;
   overflow: auto;
   border: 1px solid var(--app-border);
   border-radius: 4px;
-  background: #fafbfc;
+  background: var(--app-panel-sub, #fafbfc);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -2101,7 +2201,8 @@ function exportApi(key: string): void {
   .req-hd,
   .req-url {
     flex-wrap: wrap;
-    padding: 10px 12px;
+    padding-left: 12px;
+    padding-right: 12px;
   }
 
   .req-ops {
@@ -2119,7 +2220,7 @@ function exportApi(key: string): void {
   }
 
   .req-body {
-    padding: 12px 12px 40px;
+    padding: 2px 12px 40px;
   }
 
   .code-foot {
@@ -2129,11 +2230,22 @@ function exportApi(key: string): void {
 }
 
 @media (max-width: 900px) {
+  .req-wrap {
+    padding: 12px;
+  }
+
   .req-hd {
     flex-wrap: wrap;
     padding: 12px 14px 0;
   }
-  .req-url,
+  .req-summary {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .req-url {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
   .req-body {
     padding-left: 14px;
     padding-right: 14px;

@@ -277,11 +277,14 @@ function applyJson(): void {
 
           <span v-if="cfg.withRequired" class="rg-c">
             <n-checkbox
+              v-if="editable"
               :checked="row.required === true"
-              :disabled="!editable"
               size="small"
               @update:checked="(v: boolean) => setRequired(row, v)"
             />
+            <span v-else class="req-w" :class="{ 'req-w--yes': row.required === true }">
+              {{ row.required === true ? t('detail.yes') : t('detail.no') }}
+            </span>
           </span>
 
           <n-input v-if="editable" v-model:value="row.example" size="tiny" />
@@ -379,34 +382,58 @@ function applyJson(): void {
 .pt-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .pt-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 20px;
+  color: var(--app-text);
 }
 
 /* 段标题旁的补充徽标（如返回参数旁的返回类型） */
 .pt-extra {
-  padding: 0 6px;
+  padding: 0 7px;
   border: 1px solid var(--app-border);
-  border-radius: 3px;
-  background: #f5f6f8;
-  color: var(--app-muted);
+  border-radius: 4px;
+  background: var(--app-panel-sub, #fafbfc);
+  color: var(--app-text-2, #5c6670);
   font-size: 11px;
-  font-weight: 500;
-  line-height: 16px;
+  font-weight: 400;
+  line-height: 18px;
 }
 
 .pt-ops {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  color: var(--app-muted, #7d8590);
+}
+
+.pt-ops :deep(.n-button) {
+  color: var(--app-muted, #7d8590);
+  font-size: 12px;
+}
+
+.pt-ops :deep(.n-button:hover) {
+  color: var(--app-text);
+  background: var(--app-hover, #f4f6f8);
+}
+
+/* 查看态必选：以文字「是 / 否」表示（与请求体字段表一致，不用禁用勾选框） */
+.req-w {
+  color: #9aa0a6;
+  font-size: 12px;
+}
+
+.req-w--yes {
+  color: #d03050;
+  font-weight: 600;
 }
 
 .pt-del {
@@ -414,7 +441,7 @@ function applyJson(): void {
 }
 
 .pt-del:hover {
-  color: #eb2013;
+  color: var(--app-error, #d03050);
 }
 
 .pt-child {
@@ -422,7 +449,7 @@ function applyJson(): void {
 }
 
 .pt-child:hover {
-  color: var(--app-accent);
+  color: var(--app-primary, #0f7a41);
 }
 
 /* ---- JSON 转表格弹窗 ---- */

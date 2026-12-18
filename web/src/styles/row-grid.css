@@ -7,7 +7,7 @@
 
 .rg-wrap {
   border: 1px solid var(--app-border);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--app-panel);
 }
 
@@ -16,10 +16,11 @@
   grid-template-columns: var(--rg-cols);
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
-  border-top: 1px solid var(--app-border);
+  padding: 5px 10px;
+  border-top: 1px solid #f1f2f4;
   color: var(--app-text);
   font-size: 12px;
+  line-height: 1.5;
 }
 
 .rg-tr:first-child {
@@ -27,7 +28,7 @@
 }
 
 .rg-tr:not(.rg-th):hover {
-  background: #fafbfc;
+  background: #fbfcfd;
 }
 
 /* 表头：滚动长表时贴住内容区顶部（滚动容器是 .req-body） */
@@ -35,12 +36,14 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 6px 8px;
+  padding: 7px 10px;
   border-top: 0;
-  border-radius: 6px 6px 0 0;
-  background: #f7f8fa;
-  color: var(--app-muted);
-  font-size: 11.5px;
+  border-bottom: 1px solid var(--app-border);
+  border-radius: 4px 4px 0 0;
+  background: var(--app-panel-sub);
+  color: var(--app-text-2);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 /* 勾选 / 必填等居中格 */
@@ -61,17 +64,20 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  padding: 8px 10px;
-  color: #a8b0b8;
-  font-size: 12px;
+  margin: 8px 10px;
+  padding: 9px 12px;
+  border: 1px dashed var(--app-border-strong);
+  border-radius: 4px;
+  color: var(--app-muted);
+  font-size: 12.5px;
 }
 
 .rg-foot {
   display: flex;
   justify-content: flex-start;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border-top: 1px solid var(--app-border);
+  background: var(--app-panel-sub);
 }
 
 /* 行数徽标（标题旁）：与客户端 `.ft .num` 同观感 */
@@ -79,14 +85,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 999px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
   background: #f0f2f5;
   color: var(--app-muted);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1;
 }
 

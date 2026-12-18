@@ -159,9 +159,28 @@ watch(() => route.fullPath, () => {
 <style scoped>
 .gs {
   position: relative;
-  flex: 0 1 320px;
-  width: 320px;
-  margin: 0 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* 顶栏搜索框：30px 高、灰底描边，聚焦主色（设计规范顶栏）。
+   Naive UI 把 --n-* 令牌写在根节点的内联 style 上，类规则必须 !important 才能覆盖。 */
+.gs :deep(.n-input) {
+  --n-height: 30px !important;
+  --n-border-radius: 4px !important;
+  --n-font-size: 12.5px !important;
+  --n-color: var(--app-panel-sub, #fafbfc) !important;
+  --n-color-focus: var(--app-panel, #fff) !important;
+  --n-border: 1px solid var(--app-border, #ebedf0) !important;
+  --n-border-hover: 1px solid var(--app-border-strong, #dfe2e8) !important;
+  --n-border-focus: 1px solid var(--app-primary, #0f7a41) !important;
+  --n-box-shadow-focus: 0 0 0 2px rgba(15, 122, 65, 0.14) !important;
+  --n-padding-left: 10px !important;
+  --n-clear-color: #b9bfc6 !important;
+}
+
+.gs :deep(.n-input__prefix) {
+  color: var(--app-muted, #7d8590);
 }
 
 .gs-panel {
@@ -169,14 +188,15 @@ watch(() => route.fullPath, () => {
   z-index: 20;
   top: 34px;
   left: 0;
-  width: 440px;
+  width: 460px;
+  max-width: calc(100vw - 32px);
   max-height: 60vh;
   overflow: auto;
   padding: 6px 0;
   border: 1px solid var(--app-border);
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+  border-radius: 4px;
+  background: var(--app-panel, #fff);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
 }
 
 .gs-empty {
@@ -213,7 +233,7 @@ watch(() => route.fullPath, () => {
 
 .gs-item:hover,
 .gs-item--active {
-  background: #f2f7f4;
+  background: var(--app-primary-soft, #e8f5ee);
 }
 
 .gs-main {
@@ -255,7 +275,6 @@ watch(() => route.fullPath, () => {
     order: 9;
     flex: 1 1 100%;
     width: auto;
-    margin: 0;
   }
 
   .gs-panel {

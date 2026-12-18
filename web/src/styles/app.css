@@ -1,13 +1,20 @@
 /* 全局版式与页面骨架样式。配色/间距取自统一刻度，组件外观交给 Naive UI 主题。 */
 
 :root {
-  --app-header-h: 52px;
+  --app-header-h: 48px;
   --app-bg: #f5f6f8;
   --app-panel: #ffffff;
+  --app-panel-sub: #fafbfc;
+  --app-hover: #f4f6f8;
   --app-border: #ebedf0;
+  --app-border-strong: #dfe2e8;
   --app-text: #1f2329;
+  --app-text-2: #5c6670;
   --app-muted: #7d8590;
   --app-accent: #18a058;
+  --app-primary: #0f7a41;
+  --app-primary-soft: #e8f5ee;
+  --app-primary-soft-border: #c5e6d4;
   --app-gap: 16px;
   --app-gap-sm: 8px;
 }
@@ -85,11 +92,11 @@ body {
 }
 
 .split-tree {
-  flex: 0 0 272px;
-  width: 272px;
+  flex: 0 0 264px;
+  width: 264px;
   min-height: 0;
   display: flex;
-  background: #fbfbfc;
+  background: var(--app-panel);
   border-right: 1px solid var(--app-border);
 }
 
@@ -277,10 +284,9 @@ body {
 /* ---- 代码 / JSON 展示块 ---- */
 .code-block {
   position: relative;
-  background: #fafbfc;
+  background: var(--app-panel-sub);
   border: 1px solid var(--app-border);
   border-radius: 4px;
-  padding: 12px 12px 12px 0;
   overflow: auto;
   max-height: 420px;
 }

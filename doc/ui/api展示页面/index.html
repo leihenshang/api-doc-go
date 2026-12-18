@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>API 展示页面 · 在线用户查询 · API-DOC-GO</title>
+<style>
+  /* ============================================================
+     Naive UI 风格设计令牌
+     主色 #0f7a41（可交互，白字对比度 ≥ 4.5:1）/ 高亮 #18a058
+     中性色：背景 #f5f6f8 · 面板 #ffffff · 边框 #ebedf0
+     文字：#1f2329 · 次文字 #5c6670 · 弱文字 #7d8590
+     圆角：4px（小元素 3px）
+     ============================================================ */
+  :root {
+    --primary: #0f7a41;
+    --primary-hover: #12814a;
+    --primary-pressed: #0c6b39;
+    --accent: #18a058;
+    --accent-soft: #e8f5ee;
+    --accent-soft-border: #c5e6d4;
+
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --panel-sub: #fafbfc;
+    --hover: #f4f6f8;
+    --border: #ebedf0;
+    --border-strong: #dfe2e8;
+
+    --text: #1f2329;
+    --text-2: #5c6670;
+    --muted: #7d8590;
+
+    --success: #18a058;
+    --warning: #f0a020;
+    --error: #d03050;
+    --info: #2080f0;
+
+    --m-get: #18a058;
+    --m-get-bg: #e9f6ef;
+    --m-get-bd: #b7e1c9;
+    --m-post: #d97706;
+    --m-post-bg: #fdf4e7;
+    --m-post-bd: #f5d6a8;
+    --m-put: #2080f0;
+    --m-put-bg: #eaf3fe;
+    --m-put-bd: #b5d5fb;
+    --m-delete: #d03050;
+    --m-delete-bg: #fdecee;
+    --m-delete-bd: #f5b9c3;
+
+    --radius: 4px;
+    --radius-sm: 3px;
+    --header-h: 52px;
+    --side-w: 264px;
+
+    --mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  code, pre { font-family: var(--mono); }
+
+  /* ---------- 顶部导航（Naive Layout Header + Menu） ---------- */
+  .topbar {
+    height: var(--header-h);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; letter-spacing: .2px; white-space: nowrap; }
+  .brand-mark {
+    width: 22px; height: 22px; border-radius: var(--radius-sm);
+    background: var(--primary);
+    color: #fff; font-size: 12px; font-weight: 700;
+    display: grid; place-items: center;
+  }
+  .project-pick {
+    display: inline-flex; align-items: center; gap: 8px;
+    height: 30px; padding: 0 10px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    background: var(--panel); color: var(--text);
+    font-size: 13px;
+  }
+  .project-pick .caret { color: var(--muted); font-size: 10px; }
+  .top-search {
+    margin-left: 8px;
+    flex: 0 1 300px;
+    height: 30px;
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    color: var(--muted); font-size: 12.5px;
+    background: var(--panel);
+  }
+  .top-search .key {
+    margin-left: auto; font-size: 11px; color: var(--muted);
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 0 4px; background: var(--panel-sub);
+  }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: 12px; color: var(--text-2); font-size: 12.5px; }
+  .avatar {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--accent); color: #fff;
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+  }
+
+  /* ---------- 页面骨架：左树 + 右详情 ---------- */
+  .app { display: flex; min-height: calc(100vh - var(--header-h)); }
+
+  /* ---------- 左侧接口集合树 ---------- */
+  .side {
+    flex: 0 0 var(--side-w);
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: var(--header-h);
+    height: calc(100vh - var(--header-h));
+    overflow: auto;
+  }
+  .side-hd {
+    display: flex; align-items: center; gap: 6px;
+    padding: 12px 14px 8px;
+    font-size: 13px; font-weight: 600;
+  }
+  .count-badge {
+    display: inline-grid; place-items: center;
+    min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: 9px;
+    background: var(--accent-soft); color: var(--primary);
+    font-size: 11px; font-weight: 600;
+  }
+  .side-hd .spacer { flex: 1; }
+  .icon-btn {
+    width: 24px; height: 24px; border-radius: var(--radius-sm);
+    display: grid; place-items: center; color: var(--muted);
+    font-size: 13px;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .side-search {
+    margin: 0 12px 8px;
+    height: 30px; padding: 0 10px;
+    display: flex; align-items: center;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--panel-sub);
+    color: var(--muted); font-size: 12.5px;
+  }
+  .tree { padding: 2px 8px 16px; font-size: 12.5px; }
+  .tree-group > summary {
+    list-style: none;
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 6px;
+    border-radius: var(--radius);
+    color: var(--text-2);
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+  .tree-group > summary::-webkit-details-marker { display: none; }
+  .tree-group > summary::before {
+    content: "▾";
+    width: 10px; color: var(--muted); font-size: 10px; text-align: center;
+    transition: transform .12s ease;
+  }
+  .tree-group:not([open]) > summary::before { transform: rotate(-90deg); }
+  .tree-group > summary:hover { background: var(--hover); color: var(--text); }
+  .tree-group .folder { width: 14px; text-align: center; color: var(--muted); }
+  .tree-item {
+    display: flex; align-items: center; gap: 8px;
+    margin: 2px 0 2px 16px;
+    padding: 5px 8px;
+    border-radius: var(--radius);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .tree-item:hover { background: var(--hover); color: var(--text); }
+  .tree-item.active {
+    background: var(--accent-soft);
+    color: var(--primary);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px var(--accent-soft-border);
+  }
+  .tree-item .doc-ico { width: 14px; text-align: center; font-size: 11px; color: var(--muted); }
+
+  /* 方法标签（Naive Tag 风格） */
+  .method {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 20px; min-width: 44px; padding: 0 7px;
+    border-radius: var(--radius-sm);
+    font: 600 10.5px/1 var(--mono);
+    letter-spacing: .4px;
+    border: 1px solid transparent;
+  }
+  .method.get    { color: var(--m-get);    background: var(--m-get-bg);    border-color: var(--m-get-bd); }
+  .method.post   { color: var(--m-post);   background: var(--m-post-bg);   border-color: var(--m-post-bd); }
+  .method.put    { color: var(--m-put);    background: var(--m-put-bg);    border-color: var(--m-put-bd); }
+  .method.delete { color: var(--m-delete); background: var(--m-delete-bg); border-color: var(--m-delete-bd); }
+
+  /* ---------- 右侧主区 ---------- */
+  .main {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 14px 18px 40px;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  /* ---------- 接口头部（标题行 + 动作 + URL 条） ---------- */
+  .api-head {
+    padding: 14px 18px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .api-title-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .api-title {
+    margin: 0;
+    font-size: 17px; font-weight: 600; line-height: 24px;
+    color: var(--text);
+  }
+  .tag {
+    display: inline-flex; align-items: center;
+    height: 20px; padding: 0 7px;
+    border-radius: var(--radius-sm);
+    font-size: 11.5px; line-height: 1;
+    border: 1px solid var(--border);
+    background: var(--panel-sub);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .tag.soft-green  { color: var(--primary); background: var(--accent-soft); border-color: var(--accent-soft-border); }
+  .tag.soft-orange { color: #c2721a; background: #fdf4e7; border-color: #f5d6a8; }
+  .tag.plain { background: transparent; }
+
+  .api-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .env-pick {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    background: var(--panel); color: var(--text-2); font-size: 12.5px;
+  }
+  .env-pick .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .act {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 9px;
+    border-radius: var(--radius);
+    color: var(--text-2); font-size: 12.5px;
+  }
+  .act:hover { background: var(--hover); color: var(--text); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-strong);
+    background: var(--panel);
+    color: var(--text-2);
+    font-size: 12.5px;
+  }
+  .btn:hover { color: var(--primary); border-color: var(--primary); }
+  .btn-primary {
+    background: var(--primary); border-color: var(--primary); color: #fff;
+  }
+  .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+
+  .summary-line {
+    margin: 8px 0 0;
+    color: var(--text-2);
+    font-size: 12.5px;
+  }
+  .summary-line .hint { color: var(--muted); }
+
+  /* URL 条：方法 + 路径 + 复制/编辑 */
+  .url-bar {
+    margin-top: 12px;
+    display: flex; align-items: stretch; gap: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--panel-sub);
+    overflow: hidden;
+  }
+  .url-bar .method {
+    border: 0; border-right: 1px solid var(--border);
+    border-radius: 0;
+    min-width: 64px; height: auto;
+    background: var(--panel);
+    font-size: 11.5px;
+  }
+  .url-text {
+    flex: 1 1 auto; min-width: 0;
+    display: flex; align-items: center;
+    padding: 8px 12px;
+    font: 13px/1.5 var(--mono);
+    color: var(--text);
+    white-space: nowrap; overflow-x: auto;
+  }
+  .url-text .var { color: #b5651d; background: #fdf4e7; border-radius: 3px; padding: 0 3px; }
+  .url-bar .url-act {
+    display: flex; align-items: center; padding: 0 10px;
+    color: var(--muted); border-left: 1px solid var(--border);
+  }
+  .url-bar .url-act:hover { background: var(--hover); color: var(--text); }
+
+  /* ---------- 竖向内容区：一个接一个区块，紧凑排布 ---------- */
+  .content { padding: 2px 18px 18px; }
+
+  .sec {
+    padding: 14px 0 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sec:last-child { border-bottom: 0; padding-bottom: 6px; }
+  .sec-hd {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 8px;
+  }
+  .sec-title {
+    margin: 0;
+    font-size: 13px; font-weight: 600; color: var(--text);
+    letter-spacing: .1px;
+  }
+  .sec-count {
+    display: inline-grid; place-items: center;
+    min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: 9px;
+    background: #f0f2f5; color: var(--muted);
+    font-size: 11px; font-weight: 600;
+  }
+  .sec-hd .tools { margin-left: auto; display: flex; align-items: center; gap: 2px; color: var(--muted); font-size: 12px; }
+  .sec-hd .tools button { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: var(--radius-sm); }
+  .sec-hd .tools button:hover { background: var(--hover); color: var(--text); }
+  .sec-sub { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+
+  /* ---------- 表格（Naive DataTable 风格） ---------- */
+  .tbl-wrap {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: auto;
+    background: var(--panel);
+  }
+  table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.tbl th {
+    text-align: left; font-weight: 500; color: var(--text-2);
+    background: var(--panel-sub);
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  table.tbl td {
+    padding: 6px 10px;
+    border-bottom: 1px solid #f1f2f4;
+    vertical-align: top;
+    color: var(--text);
+  }
+  table.tbl tr:last-child td { border-bottom: 0; }
+  table.tbl tbody tr:hover td { background: #fbfcfd; }
+  .col-center { text-align: center; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .cell-muted { color: var(--text-3); }
+  .type-chip {
+    display: inline-block; padding: 0 5px; border-radius: 3px;
+    background: #f0f2f5; color: var(--text-2);
+    font: 11px/18px var(--mono);
+  }
+  .req-yes { color: var(--error); font-weight: 600; }
+  .req-no { color: var(--text-3); }
+  .chk {
+    display: inline-grid; place-items: center;
+    width: 14px; height: 14px; border-radius: 3px;
+    border: 1px solid var(--border-strong);
+    color: #fff; font-size: 10px; line-height: 1;
+    background: var(--panel);
+  }
+  .chk.on { background: var(--primary); border-color: var(--primary); }
+
+  /* 空态：小高度，不占大留白 */
+  .empty {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    color: var(--muted); font-size: 12.5px;
+    background: var(--panel-sub);
+  }
+  .empty .plus { color: var(--primary); }
+
+  /* ---------- 请求体：类型标签 + 字段表 + 代码框 ---------- */
+  .body-toolbar {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 8px; flex-wrap: wrap;
+  }
+  .seg {
+    display: inline-flex; padding: 2px;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--panel-sub);
+  }
+  .seg span {
+    padding: 3px 10px; border-radius: var(--radius-sm);
+    font-size: 12px; color: var(--text-2);
+  }
+  .seg .on { background: var(--panel); color: var(--primary); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .spacer { flex: 1 1 auto; }
+
+  .code-block {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--panel-sub);
+    overflow: hidden;
+  }
+  .code-hd {
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted); font-size: 11.5px;
+  }
+  .code-hd .lang { color: var(--text-2); font-family: var(--mono); font-size: 11px; }
+  .code-hd .copy {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+    color: var(--muted); font-size: 11.5px;
+    padding: 1px 5px; border-radius: var(--radius-sm);
+  }
+  .code-hd .copy:hover { background: var(--hover); color: var(--text); }
+  pre.code {
+    margin: 0; padding: 9px 12px;
+    font-size: 12px; line-height: 1.55;
+    color: #2b3139;
+    white-space: pre; overflow-x: auto;
+    tab-size: 2;
+  }
+  .jk { color: #0f7a41; }
+  .js { color: #b4690e; }
+  .jn { color: #2080f0; }
+  .jb { color: #8a4fd6; }
+  .jc { color: #9aa0a6; }
+
+  /* 响应样例：紧凑卡 + 示例切换 */
+  .sample-line { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; }
+  .sample-line .label { font-size: 12px; color: var(--text-2); font-weight: 500; }
+  .sample-tab {
+    padding: 2px 8px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--panel-sub);
+    font-size: 11.5px; color: var(--text-2);
+  }
+  .sample-tab.on { color: var(--primary); border-color: var(--accent-soft-border); background: var(--accent-soft); font-weight: 600; }
+
+  /* 底部说明 */
+  .foot-note {
+    margin-top: 14px; padding: 8px 12px;
+    border-left: 2px solid var(--accent-soft-border);
+    background: var(--panel-sub);
+    color: var(--muted); font-size: 12px;
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  .foot-note strong { color: var(--text-2); font-weight: 600; }
+
+  /* 窄屏：树折叠到上方 */
+  @media (max-width: 900px) {
+    .app { flex-direction: column; }
+    .side { position: static; height: auto; flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    .top-search { display: none; }
+    .main { padding: 12px; }
+    .api-actions .act { display: none; }
+  }
+</style>
+</head>
+<body>
+<!-- ================= 顶部导航 ================= -->
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">A</span>API-DOC-GO</div>
+  <button class="project-pick">测试同步 <span class="caret">▾</span></button>
+  <div class="top-search">搜索接口 / 文档 / 项目 <span class="key">Ctrl K</span></div>
+  <div class="top-right">
+    <span>项目概况</span>
+    <span>接口</span>
+    <span>文档</span>
+    <span>字段映射</span>
+    <span>变量</span>
+    <span>备忘清单</span>
+    <span class="avatar">A</span>
+    <span>hello, admin</span>
+  </div>
+</header>
+
+<div class="app">
+  <!-- ================= 左侧：接口集合树 ================= -->
+  <aside class="side">
+    <div class="side-hd">
+      接口集合 <span class="count-badge">3</span>
+      <span class="spacer"></span>
+      <button class="icon-btn" title="新建分组">＋</button>
+      <button class="icon-btn" title="折叠">«</button>
+    </div>
+    <div class="side-search">搜索接口 / 文档</div>
+    <nav class="tree">
+      <details class="tree-group" open>
+        <summary><span class="folder">▤</span>用户相关接口</summary>
+        <div class="tree-item"><span class="method get">GET</span>用户列表</div>
+        <div class="tree-item active"><span class="method post">POST</span>在线用户查询</div>
+      </details>
+      <details class="tree-group" open>
+        <summary><span class="folder">▤</span>子团接口</summary>
+        <div class="tree-item"><span class="method post">POST</span>在线用户查询</div>
+      </details>
+      <details class="tree-group" open>
+        <summary><span class="folder">▤</span>文档</summary>
+        <div class="tree-item"><span class="doc-ico">▤</span>对接说明</div>
+      </details>
+    </nav>
+  </aside>
+
+  <!-- ================= 右侧：API 展示区（竖向单列） ================= -->
+  <main class="main">
+    <div class="panel">
+      <!-- 1. 标题行 + 操作区 -->
+      <div class="api-head">
+        <div class="api-title-row">
+          <h1 class="api-title">在线用户查询</h1>
+          <span class="tag soft-green">POST</span>
+          <span class="tag soft-orange">已发布</span>
+          <span class="tag">用户相关接口</span>
+          <div class="api-actions">
+            <span class="env-pick"><span class="dot"></span>测试环境 <span>▾</span></span>
+            <button class="act">▷ 调试</button>
+            <button class="act">⚙ 设置</button>
+            <button class="act">◔ 历史</button>
+            <button class="act">&lt;/&gt; 代码</button>
+            <button class="act">⇩ 导出</button>
+            <button class="act">⟳ 刷新</button>
+          </div>
+        </div>
+
+        <p class="summary-line">查询指定时间区内在线用户列表 <span class="hint">· 支持按动作过滤、分页返回</span></p>
+
+        <!-- 2. 方法 + URL 条 -->
+        <div class="url-bar">
+          <span class="method post">POST</span>
+          <div class="url-text"><span class="var">{{baseUrl}}</span>/api/user/list?page=1&amp;page_size=10</div>
+          <button class="url-act" title="复制 URL">⧉</button>
+        </div>
+      </div>
+
+      <div class="content">
+        <!-- 3. 请求头 -->
+        <section class="sec">
+          <div class="sec-hd">
+            <h2 class="sec-title">请求头部</h2>
+            <span class="sec-count">1</span>
+            <div class="tools"><button>⧉ 复制 JSON</button></div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width:34px" class="col-center">启用</th>
+                  <th style="width:24%">请求头名</th>
+                  <th style="width:24%">值</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="col-center"><span class="chk on">✓</span></td>
+                  <td class="mono">Authorization</td>
+                  <td class="mono">Bearer {{token}}</td>
+                  <td class="cell-muted">登录态令牌</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 4. 请求参数（查询参数） -->
+        <section class="sec">
+          <div class="sec-hd">
+            <h2 class="sec-title">请求参数</h2>
+            <span class="sec-count">2</span>
+            <div class="tools"><button>⧉ 复制 JSON</button></div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width:34px" class="col-center">启用</th>
+                  <th style="width:22%">参数名</th>
+                  <th style="width:90px">类型</th>
+                  <th style="width:64px" class="col-center">必选</th>
+                  <th style="width:22%">示例值</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="col-center"><span class="chk on">✓</span></td>
+                  <td class="mono">page</td>
+                  <td><span class="type-chip">string</span></td>
+                  <td class="col-center"><span class="req-no">否</span></td>
+                  <td class="mono">1</td>
+                  <td class="cell-muted">页码，从 1 开始</td>
+                </tr>
+                <tr>
+                  <td class="col-center"><span class="chk on">✓</span></td>
+                  <td class="mono">page_size</td>
+                  <td><span class="type-chip">string</span></td>
+                  <td class="col-center"><span class="req-no">否</span></td>
+                  <td class="mono">10</td>
+                  <td class="cell-muted">每页条数</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 5. 请求体（JSON 请求体，独立于 query 参数） -->
+        <section class="sec">
+          <div class="sec-hd">
+            <h2 class="sec-title">请求体</h2>
+            <span class="tag mono">json</span>
+          </div>
+          <div class="body-toolbar">
+            <div class="seg"><span>表单</span><span class="on">JSON</span><span>原文</span></div>
+            <span class="spacer"></span>
+            <button class="btn">＋ 新增行</button>
+          </div>
+
+          <p class="sec-sub">请求体字段（5 列，与接口文档同构）</p>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width:26%">字段名</th>
+                  <th style="width:90px">类型</th>
+                  <th style="width:64px" class="col-center">必选</th>
+                  <th style="width:24%">示例值</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">action</td>
+                  <td><span class="type-chip">string</span></td>
+                  <td class="col-center"><span class="req-no">否</span></td>
+                  <td class="mono">query</td>
+                  <td class="cell-muted">查询动作</td>
+                </tr>
+                <tr>
+                  <td class="mono">ips</td>
+                  <td><span class="type-chip">array</span></td>
+                  <td class="col-center"><span class="req-no">否</span></td>
+                  <td class="mono">["10.0.0.2"]</td>
+                  <td class="cell-muted">IP 列表</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="sec-sub" style="margin-top:10px">请求体原文</p>
+          <div class="code-block">
+            <div class="code-hd"><span class="lang">json</span><button class="copy">⧉ 复制</button></div>
+<pre class="code">{
+  <span class="jk">"ips"</span>: [<span class="js">"10.0.0.2"</span>, <span class="js">"2001:db8::10"</span>]
+}</pre>
+          </div>
+        </section>
+
+        <!-- 6. 返回参数 -->
+        <section class="sec">
+          <div class="sec-hd">
+            <h2 class="sec-title">返回参数</h2>
+            <span class="tag mono">JSON</span>
+            <div class="tools"><button>⧉ 复制 JSON</button></div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width:30%">字段路径</th>
+                  <th style="width:90px">类型</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">code</td>
+                  <td><span class="type-chip">integer</span></td>
+                  <td class="cell-muted">业务状态码</td>
+                </tr>
+                <tr>
+                  <td class="mono">msg</td>
+                  <td><span class="type-chip">string</span></td>
+                  <td class="cell-muted">提示信息</td>
+                </tr>
+                <tr>
+                  <td class="mono">data.list[].userId</td>
+                  <td><span class="type-chip">string</span></td>
+                  <td class="cell-muted">用户 ID</td>
+                </tr>
+                <tr>
+                  <td class="mono">data.list[].lastLoginAt</td>
+                  <td><span class="type-chip">string</span></td>
+                  <td class="cell-muted">最近登录时间</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 7. 响应样例 -->
+        <section class="sec">
+          <div class="sec-hd">
+            <h2 class="sec-title">响应样例</h2>
+            <div class="tools"><button>＋ 新增示例</button></div>
+          </div>
+          <div class="sample-line">
+            <span class="label">成功响应</span>
+            <span class="sample-tab on">200 成功</span>
+            <span class="sample-tab">通用失败响应</span>
+          </div>
+          <div class="code-block">
+            <div class="code-hd"><span class="lang">json</span><button class="copy">⧉ 复制</button></div>
+<pre class="code">{
+  <span class="jk">"code"</span>: <span class="jn">200</span>,
+  <span class="jk">"msg"</span>: <span class="js">"success"</span>,
+  <span class="jk">"data"</span>: {
+    <span class="jk">"total"</span>: <span class="jn">2</span>,
+    <span class="jk">"list"</span>: [
+      { <span class="jk">"userId"</span>: <span class="js">"u_1001"</span>, <span class="jk">"lastLoginAt"</span>: <span class="js">"2026-12-18 10:22:31"</span> },
+      { <span class="jk">"userId"</span>: <span class="js">"u_1002"</span>, <span class="jk">"lastLoginAt"</span>: <span class="js">"2026-12-18 09:58:02"</span> }
+    ]
+  }
+}</pre>
+          </div>
+
+          <p class="sec-sub" style="margin-top:10px">通用失败响应</p>
+          <div class="code-block">
+            <div class="code-hd"><span class="lang">json</span><button class="copy">⧉ 复制</button></div>
+<pre class="code">{
+  <span class="jk">"code"</span>: <span class="jn">22</span>,
+  <span class="jk">"msg"</span>: <span class="js">"参数错误"</span>,
+  <span class="jk">"data"</span>: <span class="jb">null</span>
+}</pre>
+          </div>
+        </section>
+
+        <!-- 8. 文档（Markdown，只读展示） -->
+        <section class="sec">
+          <div class="sec-hd">
+            <h2 class="sec-title">文档</h2>
+          </div>
+          <p class="sec-sub">该接口的补充说明（Markdown 渲染，只读）。</p>
+          <div class="tbl-wrap" style="padding:12px 14px; line-height:1.7; color:var(--text-2);">
+            <p style="margin:0 0 8px; color:var(--text); font-weight:600;">在线用户查询说明</p>
+            <p style="margin:0 0 6px;">1. <code class="mono">ips</code> 支持 IPv4 / IPv6 字符串数组。</p>
+            <p style="margin:0 0 6px;">2. <code class="mono">page</code>、<code class="mono">page_size</code> 为 URL 查询参数，与请求体严格分离。</p>
+            <p style="margin:0;">3. 返回 <code class="mono">code=200</code> 表示成功，失败时 <code class="mono">data</code> 为 <code class="mono">null</code>。</p>
+          </div>
+        </section>
+
+        <div class="foot-note">
+          <strong>设计说明：</strong> 竖向单列排布，区块间以 1px 分隔线区分；每张表均用 Naive DataTable 的灰底表头 + 细边框；方法标签沿用 Naive Tag 的浅色底 + 描边；主色取 <code>#0f7a41</code>（可交互）与 <code>#18a058</code>（强调），整体贴近 Naive UI 默认绿色主题。
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>
