@@ -7,7 +7,6 @@ import {
   BugOutline,
   CodeSlashOutline,
   GitCompareOutline,
-  GridOutline,
   HomeOutline,
   OptionsOutline,
   PeopleOutline
@@ -34,9 +33,11 @@ const API_TABS: TabDef[] = [
   { key: 'projectBugs', labelKey: 'nav.bugs', icon: BugOutline },
 ]
 
-/** 全局页签（非项目内）：用户管理与公共属性，两者均仅管理员可见。 */
+/**
+ * 全局页签（非项目内）：只列用户管理与公共属性（均仅管理员可见）。
+ * 「项目列表」不再作为文字页签：它由顶栏横向菜单最前的项目管理图标入口承担。
+ */
 const GLOBAL_TABS: TabDef[] = [
-  { key: 'projects', labelKey: 'nav.projectList', icon: GridOutline },
   { key: 'users', labelKey: 'nav.users', icon: PeopleOutline, adminOnly: true },
   { key: 'properties', labelKey: 'nav.properties', icon: OptionsOutline, adminOnly: true },
 ]

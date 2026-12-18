@@ -48,6 +48,11 @@ export default {
     viewAll: '查看全部',
   },
   search: {
+    open: '搜索（Ctrl+K）',
+    hint: '输入关键词，跨项目检索接口、文档与项目。',
+    hintNav: '选择',
+    hintOpen: '打开',
+    hintClose: '关闭',
     placeholder: '搜索接口 / 文档 / 项目',
     empty: '无匹配结果',
     groupApis: '接口',

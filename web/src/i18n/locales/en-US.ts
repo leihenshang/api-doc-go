@@ -47,6 +47,11 @@ export default {
     viewAll: 'View all',
   },
   search: {
+    open: 'Search (Ctrl+K)',
+    hint: 'Type to search across APIs, docs and projects.',
+    hintNav: 'select',
+    hintOpen: 'open',
+    hintClose: 'close',
     placeholder: 'Search APIs / docs / projects',
     empty: 'No matches',
     groupApis: 'APIs',

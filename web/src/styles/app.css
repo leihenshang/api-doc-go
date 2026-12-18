@@ -158,6 +158,8 @@ body {
 
 /* 右侧整块内容卡片（新建接口/回收站）：四周留白，高度交给 .table-card */
 .pane-card {
+  /* Naive Card 默认 width:100%；带左右 margin 时在 flex 列里会撑出容器产生横向滚动，改为自适应 */
+  width: auto;
   margin: 16px 20px;
 }
 

@@ -13,9 +13,9 @@ import { me } from '@/api/auth'
 import { useProjectStore } from '@/stores/project'
 import { useUserStore } from '@/stores/user'
 import { ErrCode } from '@/types/api'
-import { TrashOutline } from '@vicons/ionicons5'
+import { GridOutline, TrashOutline } from '@vicons/ionicons5'
 import { NIcon, NSelect } from 'naive-ui'
-import { computed, onMounted, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -78,6 +78,26 @@ function goHome(): void {
   void router.push({ name: 'projects' })
 }
 
+/** 横向页签容器：窄屏或注入页面操作后可能横向滚动，需把当前激活项滚进可视区。 */
+const tabsRef = ref<HTMLElement | null>(null)
+
+watch(
+  () => [activeTab.value, inProject.value, route.query.trash] as const,
+  () => {
+    void nextTick(() => {
+      const box = tabsRef.value
+      if (!box) return
+      const el = box.querySelector<HTMLElement>('.tab--active')
+      if (!el) return
+      const boxRect = box.getBoundingClientRect()
+      const elRect = el.getBoundingClientRect()
+      if (elRect.left < boxRect.left) box.scrollLeft -= boxRect.left - elRect.left + 8
+      else if (elRect.right > boxRect.right) box.scrollLeft += elRect.right - boxRect.right + 8
+    })
+  },
+  { immediate: true },
+)
+
 const logout = useLogout()
 </script>
 
@@ -86,10 +106,10 @@ const logout = useLogout()
     <!-- 顶部单行：左品牌+项目、中段页签（未入项目时显示全局页签）、右侧搜索/操作/通知/用户 -->
     <header class="hdr">
       <div class="hdr-left">
-        <button type="button" class="brand" title="API-DOC-GO" :aria-label="t('nav.home')" @click="goHome">
+        <div class="brand" title="API-DOC-GO">
           <span class="brand-mark"><repo-mark /></span>
           <span class="brand-text">API-DOC-GO</span>
-        </button>
+        </div>
         <n-select
           v-if="inProject"
           :value="projectId"
@@ -100,7 +120,20 @@ const logout = useLogout()
           :title="t('nav.switchProject')"
           @update:value="switchProject"
         />
-        <nav class="tabs" :aria-label="t('nav.mainNav')">
+        <nav ref="tabsRef" class="tabs" :aria-label="t('nav.mainNav')">
+          <!-- 项目管理入口：横向菜单最前面的图标按钮（替代点击站点标题） -->
+          <button
+            type="button"
+            class="tab nav-icon"
+            :class="{ 'tab--active': !inProject && activeTab === 'projects' }"
+            :title="t('nav.projectList')"
+            :aria-label="t('nav.projectList')"
+            :aria-current="!inProject && activeTab === 'projects' ? 'page' : undefined"
+            @click="goHome"
+          >
+            <n-icon :component="GridOutline" :size="16" />
+          </button>
+          <span class="tabs-sep" aria-hidden="true" />
           <button
             v-for="tab in tabs"
             :key="tab.key"
@@ -112,27 +145,24 @@ const logout = useLogout()
             <n-icon :component="tab.icon" :size="15" />
             <span>{{ tab.label }}</span>
           </button>
-        </nav>
-      </div>
-      <div class="hdr-search"><global-search /></div>
-      <div class="hdr-right">
-        <div class="hdr-actions">
-          <!-- 列表页经 Teleport 把导入/导出/搜索等操作注入这里 -->
-          <div id="crumb-actions" class="page-actions" />
+          <!-- 回收站：紧跟横向菜单末尾，位于搜索框左侧 -->
           <button
             v-if="inProject"
             type="button"
-            class="trash-btn"
-            :class="{ 'trash-btn--active': trashActive }"
+            class="tab tab--trash"
+            :class="{ 'tab--active': trashActive }"
             :aria-current="trashActive ? 'page' : undefined"
             @click="onTab('trash')"
           >
             <n-icon :component="TrashOutline" :size="15" />
             <span>{{ t('nav.trash') }}</span>
           </button>
-        </div>
-        <span class="hdr-sep" aria-hidden="true" />
+        </nav>
+      </div>
+      <div class="hdr-right">
+        <global-search />
         <notification-bell />
+        <span class="hdr-sep" aria-hidden="true" />
         <user-menu @logout="logout" />
       </div>
     </header>
@@ -175,22 +205,16 @@ const logout = useLogout()
   height: 100%;
 }
 
+/* 品牌区仅作标识，不再承担跳转（入口移到横向菜单最前的项目管理图标） */
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   flex: 0 0 auto;
   height: 30px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  cursor: pointer;
+  padding: 0 2px;
   user-select: none;
-}
-
-.brand:hover {
-  background: var(--app-hover, #f4f6f8);
+  cursor: default;
 }
 
 .brand-mark {
@@ -252,7 +276,7 @@ const logout = useLogout()
   min-width: 0;
   height: 100%;
   margin-left: 4px;
-  padding-left: 10px;
+  padding: 0 2px 0 4px;
   border-left: 1px solid var(--app-border);
   overflow-x: auto;
   overflow-y: hidden;
@@ -263,19 +287,35 @@ const logout = useLogout()
   display: none;
 }
 
+/* 页签组内的竖向分隔线（图标入口与文字页签之间 / 回收站前） */
+.tabs-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  flex: 0 0 auto;
+  align-self: center;
+  background: var(--app-border-strong, #dfe2e8);
+}
+
 .tab {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex: 0 0 auto;
+  gap: 5px;
   height: 100%;
-  padding: 0 11px;
+  padding: 0 10px;
   border: 0;
   background: none;
   color: var(--app-text-2, #5c6670);
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+/* 项目管理入口：纯图标，宽度收窄 */
+.tab.nav-icon {
+  padding: 0 8px;
 }
 
 .tab:hover {
@@ -290,25 +330,12 @@ const logout = useLogout()
 .tab--active::after {
   content: '';
   position: absolute;
-  left: 9px;
-  right: 9px;
+  left: 8px;
+  right: 8px;
   bottom: 0;
   height: 2px;
   border-radius: 1px;
   background: var(--app-primary, #0f7a41);
-}
-
-.hdr-search {
-  display: flex;
-  flex: 0 1 300px;
-  width: 300px;
-  min-width: 150px;
-}
-
-.hdr-search :deep(.gs) {
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
 }
 
 .hdr-right {
@@ -319,47 +346,18 @@ const logout = useLogout()
   min-width: 0;
 }
 
-/* Teleport 注入的页面操作 + 回收站 */
-.hdr-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.page-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.page-actions:empty {
-  display: none;
-}
-
-.trash-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
+/* 回收站与其它页签同为横向菜单项（文字+图标，宽度不撑满，靠 :after 底线表达激活） */
+.tab--trash {
   color: var(--app-muted, #7d8590);
-  font-size: 12.5px;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
-.trash-btn:hover {
-  background: var(--app-hover, #f4f6f8);
+.tab--trash:hover {
   color: var(--app-text);
 }
 
-.trash-btn--active {
-  background: var(--app-primary-soft, #e8f5ee);
+.tab--trash.tab--active {
   color: var(--app-primary, #0f7a41);
-  font-weight: 600;
+  background: none;
 }
 
 .hdr-sep {
@@ -418,15 +416,8 @@ const logout = useLogout()
     height: 34px;
   }
 
-  .hdr-search {
-    order: 2;
-    flex: 1 1 100%;
-    width: 100%;
-    min-width: 0;
-  }
-
   .hdr-right {
-    order: 3;
+    order: 2;
     margin-left: auto;
   }
 

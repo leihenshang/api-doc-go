@@ -284,23 +284,6 @@ onMounted(() => {
       <!-- 合并工作台：接口与文档共用一棵目录树（与客户端的单目录组织一致） -->
       <section-tree ref="treeRef" :project-id="projectId" :type="1" section="all" />
     </aside>
-    <!-- 回收站搜索：经 Teleport 注入到面包屑行右侧 -->
-    <teleport to="#crumb-actions" defer>
-      <template v-if="trash">
-        <n-input
-          v-model:value="keyword"
-          :placeholder="trashKind === 'api' ? t('api.searchTrashPlaceholder') : t('doc.searchTrashPlaceholder')"
-          clearable
-          class="search"
-          @keyup.enter="reload(1)"
-          @clear="reload(1)"
-        >
-          <template #suffix><n-icon :component="SearchOutline" /></template>
-        </n-input>
-        <n-button @click="reload(1)">{{ t('common.search') }}</n-button>
-      </template>
-    </teleport>
-
     <div class="split-main">
       <!-- B19：当前分组过滤（点左侧分组标题设置；清除后显示全部文档） -->
       <div v-if="!trash && groupId > 0" class="doc-filter" data-testid="docs.groupFilter">
@@ -320,6 +303,21 @@ onMounted(() => {
             <n-button size="tiny" :type="trashKind === 'api' ? 'primary' : 'default'" @click="switchTrashKind('api')">
               {{ t('tree.api') }}
             </n-button>
+          </div>
+          <div class="trash-search">
+            <n-input
+              v-model:value="keyword"
+              size="small"
+              :placeholder="trashKind === 'api' ? t('api.searchTrashPlaceholder') : t('doc.searchTrashPlaceholder')"
+              clearable
+              class="search"
+              data-testid="trash.search"
+              @keyup.enter="reload(1)"
+              @clear="reload(1)"
+            >
+              <template #prefix><n-icon :component="SearchOutline" /></template>
+            </n-input>
+            <n-button size="small" @click="reload(1)">{{ t('common.search') }}</n-button>
           </div>
           <n-checkbox :checked="allChecked" :indeterminate="someChecked" @update:checked="toggleAll">{{ t('common.selectAllPage') }}</n-checkbox>
           <span class="meta">{{ t('common.selected', { n: selected.length, total: rows.length }) }}</span>
@@ -449,7 +447,25 @@ onMounted(() => {
 }
 
 .search {
-  width: 200px;
+  width: 220px;
+}
+
+/* 回收站搜索：页内工具条（文档/接口切换之后、全选之前） */
+.trash-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 900px) {
+  .trash-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .trash-bar .row-actions {
+    margin-left: 0;
+  }
 }
 
 .foot {
