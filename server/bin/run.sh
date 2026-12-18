@@ -2,6 +2,7 @@
 # API-DOC 后端服务控制脚本。
 # 用法：./bin/run.sh {start|stop|restart|status|build}
 # 环境：默认加载 bin/env.test（测试配置）；生产用 ENV_FILE=config/prod.env 等方式覆盖：ENV_FILE=xxx ./bin/run.sh start
+# 前端目录：WEB_DIR 默认 ../web/dist（相对 server/），可用 WEB_DIR=xxx ./bin/run.sh start 覆盖
 set -u
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
@@ -10,13 +11,17 @@ PIDFILE=bin/apidoc-server.pid
 LOGFILE=bin/logs/server.log
 ENV_FILE="${ENV_FILE:-bin/env.test}"
 
+# 前端构建产物目录：默认 ../web/dist（相对 server/ 目录），外部传入的 WEB_DIR 优先。
+WEB_DIR="${WEB_DIR:-../web/dist}"
+export WEB_DIR
+
 load_env() {
   if [ -f "$ENV_FILE" ]; then
     set -a
     # shellcheck disable=SC1090
     . "./$ENV_FILE"
     set +a
-    echo "[env] loaded $ENV_FILE (PORT=${PORT:-9090}, DB_DRIVER=${DB_DRIVER:-sqlite})"
+    echo "[env] loaded $ENV_FILE (PORT=${PORT:-9090}, DB_DRIVER=${DB_DRIVER:-sqlite}, WEB_DIR=$WEB_DIR)"
   else
     echo "[env] $ENV_FILE not found, using defaults"
   fi
