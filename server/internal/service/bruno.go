@@ -40,6 +40,16 @@ type apiParamRow struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
+// bodyFieldRow 请求体字段表格的一行（对齐 Web BodyFieldRow / 客户端 collection.BodyField）。
+// 请求体字段独立存 http_request_body_fields 列，不再与查询参数混在同一张表里。
+type bodyFieldRow struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Required    bool   `json:"required"`
+	Example     string `json:"example,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
 // ImportBruno 导入 Bruno 集合目录。files 为集合内的 yml 文本文件（相对路径 + 内容），
 // 目录（folder.yml）映射为分组，请求文件映射为接口，写入来源 bruno-import。
 func (s *Service) ImportBruno(ctx context.Context, userID uint64, typ int8, projectID uint64, strategy string, files []dto.BrunoFile) (ImportResult, error) {
@@ -194,16 +204,24 @@ func (s *Service) buildBrunoApi(projectID, groupID uint64, req *collection.Reque
 	for _, p := range req.HTTP.Params {
 		params = append(params, apiParamRow{FieldName: p.Name, Type: "string", Example: p.Value})
 	}
+	if len(params) > 0 {
+		if b, err := json.Marshal(params); err == nil {
+			a.HttpRequestParams = string(b)
+		}
+	}
+	// JSON 请求体：原文存 http_request_body，展平字段存 http_request_body_fields。
+	// 查询参数与请求体字段分属两列，读取方无需再按名字/类型猜测归属。
 	if raw := strings.TrimSpace(bodyContent(req.HTTP.Body)); strings.EqualFold(req.HTTP.Body.Type, "json") && raw != "" {
 		var v any
 		if err := json.Unmarshal([]byte(raw), &v); err != nil {
 			return nil, newBiz(errcode.CodeParamError, "请求体 JSON 解析失败（%s）：%v", a.ApiName, err)
 		}
-		params = append(params, flattenJSON("", v, nil)...)
-	}
-	if len(params) > 0 {
-		if b, err := json.Marshal(params); err == nil {
-			a.HttpRequestParams = string(b)
+		a.HttpRequestBodyType = "json"
+		a.HttpRequestBody = raw
+		if fields := flattenBodyFields("", v, nil); len(fields) > 0 {
+			if b, err := json.Marshal(fields); err == nil {
+				a.HttpRequestBodyFields = string(b)
+			}
 		}
 	}
 	if len(req.HTTP.Headers) > 0 {
@@ -226,8 +244,8 @@ func bodyContent(b collection.Body) string {
 	return b.Raw
 }
 
-// flattenJSON 把 JSON 值展平为 a.b[] 形式的参数行（对象逐层展开，数组按首元素推断结构）。
-func flattenJSON(prefix string, v any, out []apiParamRow) []apiParamRow {
+// flattenBodyFields 把 JSON 值展平为 a.b[] 形式的请求体字段行（对象逐层展开，数组按首元素推断结构）。
+func flattenBodyFields(prefix string, v any, out []bodyFieldRow) []bodyFieldRow {
 	switch t := v.(type) {
 	case map[string]any:
 		keys := make([]string, 0, len(t))
@@ -240,15 +258,15 @@ func flattenJSON(prefix string, v any, out []apiParamRow) []apiParamRow {
 			if prefix != "" {
 				p = prefix + "." + k
 			}
-			out = append(out, apiParamRow{FieldName: p, Type: jsonTypeName(t[k]), Example: jsonExample(t[k])})
-			out = flattenJSON(p, t[k], out)
+			out = append(out, bodyFieldRow{Name: p, Type: jsonTypeName(t[k]), Example: jsonExample(t[k])})
+			out = flattenBodyFields(p, t[k], out)
 		}
 	case []any:
 		if prefix == "" || len(t) == 0 {
 			return out
 		}
 		if m, ok := t[0].(map[string]any); ok {
-			out = flattenJSON(prefix+"[]", m, out)
+			out = flattenBodyFields(prefix+"[]", m, out)
 		}
 	}
 	return out

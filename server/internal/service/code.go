@@ -55,7 +55,7 @@ func (s *Service) CodeSnippet(ctx context.Context, userID uint64, typ int8, apiI
 		}
 	}
 	rawURL := a.URL
-	rawBody := paramsBody(a.HttpRequestParams)
+	rawBody := exportBody(a)
 
 	// 审计：扫描 URL / 请求头 / 请求体中引用到的敏感变量（空引用不记日志）。
 	if resolve {

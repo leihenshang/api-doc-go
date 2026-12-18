@@ -335,15 +335,14 @@ function doExportByKey(key: string): void {
 
 /** 导出整项目文档（Markdown / 自包含 HTML）：含全部接口与项目文档，用于对外交付与归档。 */
 async function doExportDoc(kind: string): Promise<void> {
-    const [apiRes, apiGroups, docGroups, docRes] = await Promise.all([
+    const [apiRes, allGroups, docRes] = await Promise.all([
         listApis({ project_id: projectId.value, page_num: 1, page_size: 200 }),
-        listGroups(projectId.value, 1),
-        listGroups(projectId.value, 3),
+        listGroups(projectId.value, -1),
         listDocs({ project_id: projectId.value, page_num: 1, page_size: 200 }),
     ])
     const apis = apiRes.code === ErrCode.Success && apiRes.data ? apiRes.data.items : []
     const docs = docRes.code === ErrCode.Success && docRes.data ? docRes.data.items : []
-    const groups = [...(apiGroups.data ?? []), ...(docGroups.data ?? [])]
+    const groups = allGroups.code === ErrCode.Success && allGroups.data ? allGroups.data : []
     const info = project.current ?? { title: '项目', description: '', version: '', type: '' }
     const base = safeName(project.title, `project-${projectId.value}`)
     if (kind === 'md') {

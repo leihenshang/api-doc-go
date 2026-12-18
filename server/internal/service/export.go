@@ -69,6 +69,7 @@ func openAPIOperation(a *model.Api, groupTitle string) shopenapi.Operation {
 
 // openAPIParams 存储的 JSON 参数数组 → OpenAPI parameters；解析失败返回 nil。
 // 停用行（enabled:false）由 parseRows 统一丢弃：它们不会被真正发出，也不该出现在对外文档里。
+// http_request_params 现在只存查询参数；请求体字段在 http_request_body_fields 里。
 func openAPIParams(raw string) []shopenapi.Param {
 	items := parseRows(raw)
 	if len(items) == 0 {
@@ -128,15 +129,19 @@ func parseRows(raw string) []map[string]any {
 	return kept
 }
 
-// paramsBody 以参数行的 example（缺省用类型占位）构造请求体 JSON。
-func paramsBody(raw string) string {
-	items := parseRows(raw)
-	if len(items) == 0 {
+// exportBody 导出用的请求体文本：优先 http_request_body 原文，没有原文时由
+// http_request_body_fields 的示例值（缺省用类型占位）拼出 JSON 对象。
+func exportBody(a *model.Api) string {
+	if strings.TrimSpace(a.HttpRequestBody) != "" {
+		return a.HttpRequestBody
+	}
+	fields := parseBodyFields(a.HttpRequestBodyFields)
+	if len(fields) == 0 {
 		return ""
 	}
 	body := map[string]any{}
-	for _, it := range items {
-		name, _ := it["fieldName"].(string)
+	for _, it := range fields {
+		name, _ := it["name"].(string)
 		if name == "" {
 			continue
 		}
@@ -155,4 +160,16 @@ func paramsBody(raw string) string {
 		return ""
 	}
 	return string(buf)
+}
+
+// parseBodyFields 解析请求体字段表格列；失败返回 nil。
+func parseBodyFields(raw string) []map[string]any {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out []map[string]any
+	if json.Unmarshal([]byte(raw), &out) != nil {
+		return nil
+	}
+	return out
 }

@@ -90,7 +90,7 @@ func postmanRequestOf(a model.Api) *shpostman.Request {
 	r := &shpostman.Request{
 		Method:         method,
 		URL:            a.URL,
-		BodyRaw:        paramsBody(a.HttpRequestParams),
+		BodyRaw:        exportBody(&a),
 		Description:    strings.TrimSpace(a.Description),
 		ResponseSample: strings.TrimSpace(a.HttpReturnSample),
 	}
@@ -249,16 +249,23 @@ func buildPostmanApi(projectID, groupID uint64, item shpostman.Item) (*model.Api
 	for _, kv := range shpostman.QueryPairs(raw) {
 		params = append(params, apiParamRow{FieldName: kv[0], Type: "string", Example: kv[1]})
 	}
-	if strings.TrimSpace(req.BodyRaw) != "" {
-		var v any
-		if err := json.Unmarshal([]byte(req.BodyRaw), &v); err != nil {
-			return nil, newBiz(errcode.CodeParamError, "请求体 JSON 解析失败：%v", err)
-		}
-		params = append(params, flattenJSON("", v, nil)...)
-	}
 	if len(params) > 0 {
 		if b, err := json.Marshal(params); err == nil {
 			a.HttpRequestParams = string(b)
+		}
+	}
+	// JSON 请求体：原文存 http_request_body，展平字段存 http_request_body_fields。
+	if rawBody := strings.TrimSpace(req.BodyRaw); rawBody != "" {
+		var v any
+		if err := json.Unmarshal([]byte(rawBody), &v); err != nil {
+			return nil, newBiz(errcode.CodeParamError, "请求体 JSON 解析失败：%v", err)
+		}
+		a.HttpRequestBodyType = "json"
+		a.HttpRequestBody = rawBody
+		if fields := flattenBodyFields("", v, nil); len(fields) > 0 {
+			if b, err := json.Marshal(fields); err == nil {
+				a.HttpRequestBodyFields = string(b)
+			}
 		}
 	}
 	headers := make([]apiHeaderRow, 0)

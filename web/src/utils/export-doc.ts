@@ -214,9 +214,9 @@ export function projectToMarkdown(project: ProjectExportInput, groups: Group[], 
   parts.push(meta.join('\n') + '\n')
   if (project.description) parts.push(`> ${project.description}\n`)
 
-  // 目录（两级：分组 → 接口/文档标题）
-  const apiGroups = groups.filter((g) => g.type === 1)
-  const docGroups = groups.filter((g) => g.type === 3)
+  // 目录（两级：分组 → 接口/文档标题）。接口与文档共用同一套分组（type 统一为 1）。
+  const apiGroups = groups
+  const docGroups = groups
   const walk = (list: Group[], pid: number, depth: number, visit: (g: Group, depth: number) => void): void => {
     for (const g of list.filter((x) => x.p_id === pid)) {
       visit(g, depth)
@@ -341,7 +341,7 @@ export function wrapHtml(title: string, body: string, toc: { id: string; text: s
 
 /** 项目 → HTML（自包含单文件）。 */
 export function projectToHtml(project: ProjectExportInput, groups: Group[], apis: ApiExportInput[], docs: DocItem[] = []): string {
-  const apiGroups = groups.filter((g) => g.type === 1)
+  const apiGroups = groups
   const toc: { id: string; text: string; level: number }[] = []
   const body: string[] = []
   body.push(
