@@ -152,7 +152,8 @@ changes must ship matching up/down migrations (`TestMigrationsMatchModels` fails
 | `UPLOAD_DIR` | Upload directory | `data/uploads` |
 | `WEB_DIR` | Frontend build directory (when set, the server hosts the SPA) | empty |
 | `ADMIN_NAME` / `ADMIN_PASSWORD` | Seeded super admin; password is required in release | `admin` / random (debug) |
-| `BACKUP_ENABLED` / `BACKUP_INTERVAL_MIN` / `BACKUP_DIR` / `BACKUP_RETENTION` | Built-in backup (SQLite only; `VACUUM INTO` snapshot + rotation) | off / `data/backups` / `7` |
+| `BACKUP_ENABLED` / `BACKUP_INTERVAL_MIN` / `BACKUP_DIR` / `BACKUP_RETENTION` | Built-in backup (SQLite `VACUUM INTO` / PostgreSQL `pg_dump` + rotation) | off / `data/backups` / `7` |
+| `BACKUP_ENCRYPT_KEY` / `BACKUP_PG_DUMP` | Backup passphrase (when set, backups are AES-256-GCM encrypted before writing, `.enc` suffix); `pg_dump` path (from `PATH` when empty) | empty / empty |
 | `LOG_RETENTION_DAYS` | Operation log retention in days | `70` |
 | `RATE_LIMIT_PER_MIN` / `AUTH_RATE_LIMIT_PER_MIN` | Global and login/register rate limits (per IP per minute, `0` = off) | see `internal/config` |
 
@@ -224,21 +225,39 @@ projects** → pick a project → pick a mode → **Link**:
 ## Data and backups
 
 - The database and uploads live under `data/` and `data/uploads/` (inside the container: `/app/data` and `/app/uploads`).
-- Built-in backups are SQLite-only: with `BACKUP_ENABLED=true`, a consistent `VACUUM INTO` snapshot is taken every
-  `BACKUP_INTERVAL_MIN` and `BACKUP_RETENTION` copies are kept (defaults: daily, 7 copies, mode 0600).
-  `docker compose` enables this by default (`BACKUP_DIR=/app/data/backups`).
+- **Built-in backups**: with `BACKUP_ENABLED=true`, a backup runs every `BACKUP_INTERVAL_MIN` and `BACKUP_RETENTION` copies
+  are kept (defaults: daily, 7 copies, mode 0600):
+  - SQLite: consistent `VACUUM INTO` snapshot named `<timestamp>-apidoc.db`;
+  - PostgreSQL: `pg_dump --format=custom --no-owner --no-privileges` producing `<timestamp>-apidoc.dump`
+    (needs `pg_dump` on the host or `BACKUP_PG_DUMP`). **A missing `pg_dump` is never silently skipped**: startup logs a
+    warning and `GET /api/health` reports `backup.available=false` with `backup.reason` (“backup disabled”); the loop keeps
+    running and recovers automatically on the next round once `pg_dump` is installed. Connection parameters are passed via
+    `PG*` environment variables, so the password never appears in argv.
+  - `docker compose` enables the SQLite backup by default (`BACKUP_ENABLED=true`, `BACKUP_DIR=/app/data/backups`).
+- **Backup encryption**: set `BACKUP_ENCRYPT_KEY` (use a high-entropy value, e.g. `openssl rand -hex 32`) to encrypt each
+  backup with AES-256-GCM **before** it lands on disk (32-byte key derived from the passphrase via SHA-256, random nonce,
+  64 KiB chunks, `.enc` suffix, mode 0600); the plaintext temp file is deleted right after encryption. Without a key,
+  backups remain plaintext (backwards compatible with SQLite). The key is never logged — **store it separately from the
+  backups** (losing it makes the backups unrecoverable).
 - **Backup / restore baseline (R8)**: RPO ≤ 24h (hourly when `BACKUP_INTERVAL_MIN=60`), RTO ≤ 30min. Keep a copy of
-  `data/backups/` off the machine; for PostgreSQL run a daily `pg_dump` (keep at least 7, ideally 30 days) and restore
-  with `pg_restore`. Rehearse a restore every quarter.
+  `data/backups/` off the machine. For PostgreSQL the built-in daily `pg_dump` keeps at least 7 copies (ideally 30 days,
+  off-host). Rehearse a restore every quarter.
 - **SQLite restore**: stop the server first (`docker compose stop apidoc`), then run
   `docker compose run --rm --entrypoint /app/apirestore apidoc -backup /app/data/backups/<file> -db /app/data/apidoc.db`
-  (or from source: `go run ./cmd/restore -backup <file> -db data/apidoc.db`). The tool checks the backup with
-  `PRAGMA quick_check`, snapshots the current database to `<db>.before-restore-<timestamp>`, removes stale
-  `-wal/-shm/-journal` sidecars and swaps the file atomically. Start the server again and verify before deleting the
-  previous snapshot.
+  (or from source: `go run ./cmd/restore -backup <file> -db data/apidoc.db`). For encrypted backups pass
+  `BACKUP_ENCRYPT_KEY=<key>` or `-key-file <file>`; a missing or wrong key is rejected without touching the live database.
+  The tool decrypts encrypted backups to a 0600 temp file (removed afterwards), checks the backup with `PRAGMA quick_check`,
+  snapshots the current database to `<db>.before-restore-<timestamp>`, removes stale `-wal/-shm/-journal` sidecars and
+  swaps the file atomically. Start the server again and verify before deleting the previous snapshot.
+- **PostgreSQL restore** (stop the server first; target must be an empty database): run
+  `go run ./cmd/restore -driver postgres -dsn 'host=... dbname=apidoc ...' -backup data/backups/<timestamp>-apidoc.dump[.enc]`
+  (use `BACKUP_ENCRYPT_KEY`/`-key-file` for encrypted backups and `-pg-restore` to override the binary). The tool validates
+  the archive with `pg_restore --list`, then restores with `--no-owner --no-privileges --exit-on-error`; arguments are
+  passed without a shell and the password travels via `PG*` environment variables. `pg_restore` is not transactional, so
+  stop the server and confirm the target database first.
 - **Databases and backups contain plaintext business data (the variable table may hold tokens). Never commit them and
-  never paste them into issues.** `server/.gitignore` already covers `*.db`, `*.db-*`, `*.db.bak*`, `data/backups/` and
-  friends.
+  never paste them into issues.** `BACKUP_ENCRYPT_KEY` only protects the backup files; keep key and backups safe.
+  `server/.gitignore` already covers `*.db`, `*.db-*`, `*.db.bak*`, `*.db.enc`, `*.dump*`, `data/backups/` and friends.
 
 ## Repository layout
 

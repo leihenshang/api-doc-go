@@ -132,7 +132,10 @@ watch(
             @click="selectRevision(r.id)"
           >
             <span class="history-time">{{ fmtTime(r.create_time) }}</span>
-            <span class="history-meta">{{ actionLabel(r.action) }} · #{{ r.id }}</span>
+            <span class="history-meta">
+              {{ actionLabel(r.action) }} · #{{ r.id }}
+              <template v-if="r.device"> · {{ t('history.device', { device: r.device }) }}</template>
+            </span>
           </button>
           <p v-if="!revisions.length" class="history-empty">{{ t('history.empty') }}</p>
         </aside>

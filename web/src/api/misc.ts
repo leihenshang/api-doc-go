@@ -1,6 +1,6 @@
 // Bug / 属性 / 消息 / 通知 / 日志 / 外部库 / 文件 接口。
 import type { ApiResponse } from '@/types/api';
-import type { Bug, BugAssign, Notification, OpLog, Page } from '@/types/entities';
+import type { Bug, BugAssign, Notification, OpLog, Page, SyncActivityItem } from '@/types/entities';
 import http, { del, get, post, put } from './http';
 
 // ---- Bug ----
@@ -55,6 +55,11 @@ export function markNotificationRead(id: number): Promise<ApiResponse<null>> {
 // ---- 操作日志 ----
 export function listLogs(params: { project_id: number; object_id?: number; type?: number; page_num?: number; page_size?: number }): Promise<ApiResponse<Page<OpLog>>> {
     return get<Page<OpLog>>('/operation-log', params)
+}
+
+// ---- 同步活动 ----
+export function listSyncActivity(params: { project_id: number; limit?: number }): Promise<ApiResponse<SyncActivityItem[]>> {
+    return get<SyncActivityItem[]>('/sync/activity', params)
 }
 
 // ---- Bug 指派记录 ----

@@ -18,6 +18,8 @@ services:
       BACKUP_DIR: /app/data/backups
       BACKUP_INTERVAL_MIN: ${BACKUP_INTERVAL_MIN:-1440}
       BACKUP_RETENTION: ${BACKUP_RETENTION:-7}
+      # 可选：备份加密口令（设置后备份为 AES-256-GCM 密文 .enc，请与备份分开保管）
+      # BACKUP_ENCRYPT_KEY: ${BACKUP_ENCRYPT_KEY:-}
     volumes:
       - apidoc-data:/app/data
       - apidoc-uploads:/app/uploads

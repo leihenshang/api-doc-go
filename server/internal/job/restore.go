@@ -3,6 +3,7 @@ package job
 import (
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,17 +14,8 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// RestoreSQLite replaces the live SQLite database with a backup file made by
-// backupOnce (or any consistent snapshot). The caller must stop the server
-// first: SQLite does not coordinate a file swap with other open connections.
-//
-// Safety rules:
-//   - the backup is copied to a temp file in the database directory and opened
-//     there; PRAGMA quick_check must pass before anything is replaced;
-//   - the current database is snapshotted to <db>.before-restore-<timestamp>
-//     first, so a restore of the wrong backup can itself be rolled back;
-//   - the restored file replaces the live file by rename and stale -wal/-shm/
-//     -journal sidecars are removed, because they belong to the old database.
+// RestoreSQLite replaces the live SQLite database with a plaintext backup file made by
+// backupOnce (or any consistent snapshot). See RestoreSQLiteWithKey for encrypted backups.
 func RestoreSQLite(dbPath, backupPath string) (saved string, err error) {
 	return RestoreSQLiteForce(dbPath, backupPath, false)
 }
@@ -33,42 +25,48 @@ func RestoreSQLite(dbPath, backupPath string) (saved string, err error) {
 // behaves as running; force is for a consciously stopped process or a stale
 // marker.
 func RestoreSQLiteForce(dbPath, backupPath string, force bool) (saved string, err error) {
-	if dbPath == "" {
-		return "", fmt.Errorf("restore: 数据库路径为空")
-	}
-	if backupPath == "" {
-		return "", fmt.Errorf("restore: 备份文件路径为空")
-	}
-	absDB, err := filepath.Abs(dbPath)
+	return RestoreSQLiteWithKey(dbPath, backupPath, "", force)
+}
+
+// RestoreSQLiteWithKey replaces the live SQLite database with a backup file.
+// The caller must stop the server first: SQLite does not coordinate a file swap
+// with other open connections.
+//
+// Safety rules:
+//   - an encrypted backup (magic header) requires the correct encryptKey; it is
+//     decrypted to a 0600 temp file first and a missing/wrong key refuses the
+//     restore without touching the live database;
+//   - the backup is copied to a temp file in the database directory and opened
+//     there; PRAGMA quick_check must pass before anything is replaced;
+//   - the current database is snapshotted to <db>.before-restore-<timestamp>
+//     first, so a restore of the wrong backup can itself be rolled back;
+//   - the restored file replaces the live file by rename and stale -wal/-shm/
+//     -journal sidecars are removed, because they belong to the old database.
+func RestoreSQLiteWithKey(dbPath, backupPath, encryptKey string, force bool) (saved string, err error) {
+	absDB, absBackup, err := resolveRestorePaths(dbPath, backupPath)
 	if err != nil {
-		return "", fmt.Errorf("restore: %w", err)
+		return "", err
 	}
-	absBackup, err := filepath.Abs(backupPath)
-	if err != nil {
-		return "", fmt.Errorf("restore: %w", err)
+	if err := ensureNotRunning(absDB, force); err != nil {
+		return "", err
 	}
-	if absDB == absBackup {
-		return "", fmt.Errorf("restore: 数据库与备份是同一个文件")
-	}
-	if !force {
-		if _, statErr := os.Stat(absDB + ".running"); statErr == nil {
-			return "", fmt.Errorf("restore: 检测到服务端正在运行（%s.running），请先停止服务；确认标记已过期可用 -force", absDB)
-		}
-	}
-	info, err := os.Stat(absBackup)
-	if err != nil {
-		return "", fmt.Errorf("restore: 读取备份: %w", err)
-	}
-	if info.IsDir() || info.Size() == 0 {
-		return "", fmt.Errorf("restore: 备份文件为空或不是文件")
+	if err := ensureBackupFile(absBackup); err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(absDB), 0o755); err != nil {
 		return "", fmt.Errorf("restore: %w", err)
 	}
-
+	src, err := backupPlainSource(absBackup, encryptKey, filepath.Dir(absDB))
+	if err != nil {
+		return "", err
+	}
+	if src != absBackup {
+		defer os.Remove(src)
+	}
 	tmp := absDB + ".restore.tmp"
 	_ = os.Remove(tmp)
-	if err := copyFileMode(absBackup, tmp, 0o600); err != nil {
+	if err := copyFileMode(src, tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
 		return "", fmt.Errorf("restore: 复制备份: %w", err)
 	}
 	cleanupTmp := true
@@ -80,35 +78,115 @@ func RestoreSQLiteForce(dbPath, backupPath string, force bool) (saved string, er
 	if err := checkSQLiteIntegrity(tmp); err != nil {
 		return "", err
 	}
-
-	// Keep the database we are about to replace. VACUUM INTO gives a
-	// consistent snapshot including committed WAL pages; if the current file is
-	// damaged beyond opening, fall back to copying the main file bytes.
-	if _, err := os.Stat(absDB); err == nil {
-		saved = absDB + ".before-restore-" + time.Now().Format("20060102-150405")
-		if serr := snapshotSQLite(absDB, saved); serr != nil {
-			_ = os.Remove(saved)
-			if cerr := copyFileMode(absDB, saved, 0o600); cerr != nil {
-				return "", fmt.Errorf("restore: 备份当前数据库失败: %v / %v", serr, cerr)
-			}
-		}
+	saved, err = snapshotCurrentSQLite(absDB)
+	if err != nil {
+		return "", err
 	}
-
-	// Remove sidecars before the swap: they describe the old database and
-	// would corrupt the restored one if left behind.
-	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if rerr := os.Remove(absDB + suffix); rerr != nil && !os.IsNotExist(rerr) {
-			return saved, fmt.Errorf("restore: 清理 %s: %w", suffix, rerr)
-		}
-	}
-	if err := os.Rename(tmp, absDB); err != nil {
-		return saved, fmt.Errorf("restore: 替换数据库: %w", err)
+	if err := swapSQLiteDatabase(absDB, tmp); err != nil {
+		return saved, err
 	}
 	cleanupTmp = false
 	if err := os.Chmod(absDB, 0o600); err != nil {
 		return saved, fmt.Errorf("restore: 设置权限: %w", err)
 	}
 	return saved, nil
+}
+
+// resolveRestorePaths 校验路径非空并转成绝对路径，拒绝数据库与备份为同一文件。
+func resolveRestorePaths(dbPath, backupPath string) (absDB, absBackup string, err error) {
+	if dbPath == "" {
+		return "", "", fmt.Errorf("restore: 数据库路径为空")
+	}
+	if backupPath == "" {
+		return "", "", fmt.Errorf("restore: 备份文件路径为空")
+	}
+	absDB, err = filepath.Abs(dbPath)
+	if err != nil {
+		return "", "", fmt.Errorf("restore: %w", err)
+	}
+	absBackup, err = filepath.Abs(backupPath)
+	if err != nil {
+		return "", "", fmt.Errorf("restore: %w", err)
+	}
+	if absDB == absBackup {
+		return "", "", fmt.Errorf("restore: 数据库与备份是同一个文件")
+	}
+	return absDB, absBackup, nil
+}
+
+// ensureNotRunning 在非 force 模式下拒绝覆盖仍有 <db>.running 标记的数据库。
+func ensureNotRunning(absDB string, force bool) error {
+	if force {
+		return nil
+	}
+	if _, err := os.Stat(absDB + ".running"); err == nil {
+		return fmt.Errorf("restore: 检测到服务端正在运行（%s.running），请先停止服务；确认标记已过期可用 -force", absDB)
+	}
+	return nil
+}
+
+// ensureBackupFile 校验备份文件存在、不是目录且非空。
+func ensureBackupFile(absBackup string) error {
+	info, err := os.Stat(absBackup)
+	if err != nil {
+		return fmt.Errorf("restore: 读取备份: %w", err)
+	}
+	if info.IsDir() || info.Size() == 0 {
+		return fmt.Errorf("restore: 备份文件为空或不是文件")
+	}
+	return nil
+}
+
+// backupPlainSource 返回可直接读取的明文备份路径：加密备份先要求密钥并解密到
+// tmpDir 下的 0600 临时文件（调用方负责删除），明文备份原样返回。
+func backupPlainSource(absBackup, encryptKey, tmpDir string) (string, error) {
+	encrypted, err := isEncryptedBackup(absBackup)
+	if err != nil {
+		return "", fmt.Errorf("restore: 读取备份: %w", err)
+	}
+	if !encrypted {
+		if strings.TrimSpace(encryptKey) != "" {
+			log.Printf("restore: 备份未加密，忽略所提供的密钥")
+		}
+		return absBackup, nil
+	}
+	if strings.TrimSpace(encryptKey) == "" {
+		return "", fmt.Errorf("restore: 备份已加密，请通过 BACKUP_ENCRYPT_KEY 或 -key-file 提供密钥")
+	}
+	return decryptBackupToTemp(absBackup, encryptKey, tmpDir)
+}
+
+// snapshotCurrentSQLite 在替换前保存当前数据库；库还不存在时返回空字符串。
+func snapshotCurrentSQLite(absDB string) (string, error) {
+	if _, err := os.Stat(absDB); err != nil {
+		return "", nil
+	}
+	// Keep the database we are about to replace. VACUUM INTO gives a
+	// consistent snapshot including committed WAL pages; if the current file is
+	// damaged beyond opening, fall back to copying the main file bytes.
+	saved := absDB + ".before-restore-" + time.Now().Format("20060102-150405")
+	if serr := snapshotSQLite(absDB, saved); serr != nil {
+		_ = os.Remove(saved)
+		if cerr := copyFileMode(absDB, saved, 0o600); cerr != nil {
+			return "", fmt.Errorf("restore: 备份当前数据库失败: %v / %v", serr, cerr)
+		}
+	}
+	return saved, nil
+}
+
+// swapSQLiteDatabase 清理旧旁路文件后把 tmp 原子改名为数据库文件。
+func swapSQLiteDatabase(absDB, tmp string) error {
+	// Remove sidecars before the swap: they describe the old database and
+	// would corrupt the restored one if left behind.
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if rerr := os.Remove(absDB + suffix); rerr != nil && !os.IsNotExist(rerr) {
+			return fmt.Errorf("restore: 清理 %s: %w", suffix, rerr)
+		}
+	}
+	if err := os.Rename(tmp, absDB); err != nil {
+		return fmt.Errorf("restore: 替换数据库: %w", err)
+	}
+	return nil
 }
 
 // checkSQLiteIntegrity opens path read-write (read-only URL handling differs

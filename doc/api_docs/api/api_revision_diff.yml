@@ -35,7 +35,8 @@ docs: |-
   |revision_id|是|uint|历史快照 ID（列表返回的 `id`）|
 
   ## 响应 data
-  - `{ revision: {id, revision, action, actor_id, create_time}, fields: [{field, label, before, after}] }`
+  - `{ revision: {id, revision, action, source, device?, actor_id, create_time}, fields: [{field, label, before, after}] }`
+  - 内嵌 `revision` 与历史版本列表项同构（`source` / `device` 含义见 `api_revisions.yml`）。
   - `before` 为历史快照值，`after` 为当前内容值；仅比较白名单业务字段。
 
   ## 备注

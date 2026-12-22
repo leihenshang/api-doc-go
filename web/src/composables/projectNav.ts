@@ -9,7 +9,8 @@ import {
   GitCompareOutline,
   HomeOutline,
   OptionsOutline,
-  PeopleOutline
+  PeopleOutline,
+  SyncOutline
 } from '@vicons/ionicons5'
 import type { Component } from 'vue'
 import { computed } from 'vue'
@@ -30,6 +31,7 @@ const API_TABS: TabDef[] = [
   { key: 'projectDocs', labelKey: 'nav.docs', icon: BookOutline },
   { key: 'projectFields', labelKey: 'nav.fields', icon: GitCompareOutline },
   { key: 'projectVariables', labelKey: 'nav.variables', icon: CodeSlashOutline },
+  { key: 'projectSyncActivity', labelKey: 'nav.syncActivity', icon: SyncOutline },
   { key: 'projectBugs', labelKey: 'nav.bugs', icon: BugOutline },
 ]
 

@@ -191,6 +191,7 @@ export default {
     actionUpdate: 'Saved',
     actionRestore: 'Restored',
     actionSync: 'Client sync',
+    device: 'Device: {device}',
   },
   api: {
     nameRequired: 'Please enter an API name',
@@ -546,6 +547,7 @@ export default {
     docs: 'Docs',
     fields: 'Field Mapping',
     variables: 'Variables',
+    syncActivity: 'Sync Activity',
     bugs: 'Memos',
     trash: 'Trash',
   },

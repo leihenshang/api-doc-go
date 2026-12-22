@@ -59,7 +59,7 @@ npx vue-tsc --noEmit   # 仅类型检查（提交前必过）
 - `DB_DRIVER`：`sqlite`(默认) 或 `postgres`；`DB_DSN`：sqlite 为文件路径（默认 `data/apidoc.db`），postgres 为连接串
 - `JWT_SECRET`、`JWT_EXPIRE_HOURS`（默认 24）；**release 必须显式配置 `JWT_SECRET`**（否则拒绝启动，避免重启后全部 PAT 失效）
 - `TRUSTED_PROXIES`：可信反代 IP/CIDR（逗号分隔）；**留空 = 不信任 `X-Forwarded-For`/`X-Real-IP`**，只按 TCP 对端地址限流（审核 H-19）
-- `UPLOAD_DIR`、`BACKUP_ENABLED/BACKUP_INTERVAL_MIN/BACKUP_DIR/BACKUP_RETENTION`（默认 7；内置备份仅 SQLite，用 `VACUUM INTO` 一致性快照 + 轮转）、`LOG_RETENTION_DAYS`（默认 70）、`ADMIN_NAME/ADMIN_PASSWORD`（release 必填；seed 用）
+- `UPLOAD_DIR`、`BACKUP_ENABLED/BACKUP_INTERVAL_MIN/BACKUP_DIR/BACKUP_RETENTION`（默认 7；SQLite 用 `VACUUM INTO`、PostgreSQL 用 `pg_dump` 自定义格式备份 + 轮转；PG 缺 `pg_dump` 时启动告警并在 `/api/health` 的 `backup.available=false` 标记「备份未启用」）、`BACKUP_ENCRYPT_KEY`（非空则备份落盘前 AES-256-GCM 加密、后缀 `.enc`，`cmd/restore` 用 `BACKUP_ENCRYPT_KEY`/`-key-file` 解密；缺/错密钥拒绝且不动当前库）、`BACKUP_PG_DUMP`（pg_dump 路径）、`LOG_RETENTION_DAYS`（默认 70）、`ADMIN_NAME/ADMIN_PASSWORD`（release 必填；seed 用）
 - **本地数据不入库**（`server/.gitignore`）：SQLite 主库 `*.db` 及其旁路文件 `*.db-*`（`-wal/-shm/-journal`）、备份 `*.db.bak*`、`*.sqlite`/`*.sqlite3`/`*.sqlite*-*` 全部忽略；另忽略 `data/` 下的 `_modcache/`、`gocache/`、`tmp/`、`uploads/`、`backups/`（`BACKUP_DIR` 默认在此，内容为完整库副本）与 `data/apidoc-*` 二进制。**数据库与备份含明文数据（变量表可能存令牌），不要提交、不要贴进 issue**。`.gitignore` 不支持行尾注释（`#` 仅在行首有效），模式与说明必须分行写。保留项：`data/e2e.sh`、`data/genmigrate/`（源码）。
 
 ## 编码约定（必须遵守，详见 规范 §4）

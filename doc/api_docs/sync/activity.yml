@@ -1,0 +1,94 @@
+info:
+  name: 同步_活动时间线
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{host}}/api/v1/sync/activity?project_id=1&limit=50"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 项目最近的同步/变更活动时间线（倒序，数据源 `change_log` + 关联用户与幂等记录）
+
+  ## 请求 URI
+  - `/api/v1/sync/activity?project_id={project_id}&limit={limit}`（两套前缀 `/api`、`/api/v1` 均可访问）
+
+  ## 请求方式
+  - GET
+
+  ## 鉴权
+  - 请求头 `Authorization: Bearer <PAT 或 JWT>`；需项目读权限（`PermQuery`，非成员返回 403）
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |project_id|是|int|项目 ID|
+  |limit|否|int|条数上限，默认 50，最大 200（超出按 200 收敛）|
+
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": [ ... ] }`，按 `id` 倒序（最新在前）
+
+  ## 响应 data 元素
+  |字段名|类型|说明|
+  |:--|:--|:--|
+  |id|int|变更流水 ID（`change_log.id`，即条目 revision / 项目游标）|
+  |project_id|uint|项目 ID|
+  |create_time|string|变更时间（RFC3339）|
+  |actor_id|uint|操作者用户 ID（0 = 系统/未知）|
+  |actor_name|string|操作者用户名（查不到或已删除时为空串）|
+  |device|string|设备名：`change_log.device`（设备名缺省回落设备 ID；Web 写入为 `"web"`）|
+  |entity_type|string|条目类型：group / api / doc / example / variable_env / variable / field_mapping|
+  |entity_uid|string|条目 `ext_uid`|
+  |op|string|upsert / delete|
+  |sync_op_id|string|对应同步 push 的 `op_id`（仅能关联到成功 `sync_op` 时出现；Web 写入无此字段）|
+  |result|string|操作结果：恒为 `ok`（`change_log` 只在写入成功时落库）|
+
+  ## 响应示例
+  ```json
+  {
+    "code": 200,
+    "msg": "success",
+    "data": [
+      {
+        "id": 128,
+        "project_id": 1,
+        "create_time": "2026-10-18T10:20:30.123456789+08:00",
+        "actor_id": 2,
+        "actor_name": "alice",
+        "device": "办公室-MacBook",
+        "entity_type": "api",
+        "entity_uid": "0f5c8e9a-...",
+        "op": "upsert",
+        "sync_op_id": "6b1f2c3d-...",
+        "result": "ok"
+      },
+      {
+        "id": 127,
+        "project_id": 1,
+        "create_time": "2026-10-18T10:18:02.000000000+08:00",
+        "actor_id": 1,
+        "actor_name": "admin",
+        "device": "web",
+        "entity_type": "doc",
+        "entity_uid": "aa11bb22-...",
+        "op": "upsert",
+        "result": "ok"
+      }
+    ]
+  }
+  ```
+
+  ## 备注
+  - 数据源是 `change_log`（Web 与 sync 两个写入入口都会落流水）；conflict / rejected 不写流水，因此不会出现在活动里。
+  - `change_log` 超过保留期（≥90 天或 ≥10 万条裁剪）后旧活动自然消失。
+  - 关联规则：`sync_op.item_rev = change_log.id AND sync_op.status = 'ok'`（conflict 的 `item_rev` 指向旧流水，故意不关联）。

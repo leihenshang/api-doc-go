@@ -42,7 +42,7 @@ docs: |-
   |:--|:--|:--|:--|
   |op_id|是|string|幂等键（UUID）|
   |op|是|string|upsert / delete|
-  |type|是|string|group / api / doc|
+  |type|是|string|group / api / doc / example / variable_env / variable / field_mapping|
   |uid|是|string|条目 ext_uid|
   |base_rev|int|int|基线条目版本（0 = 新建）|
   |payload|object|条目全量载荷|
@@ -57,7 +57,7 @@ docs: |-
   |results[].op_id|string|对应请求的 op_id|
   |results[].status|string|ok / conflict / rejected|
   |results[].item_rev|int|成功后的条目版本|
-  |results[].reason|string|rejected 原因：readonly / forbidden / parent_missing / invalid|
+  |results[].reason|string|rejected 原因：readonly（项目关闭客户端写入）/ forbidden（无权限，含非管理员删全局变量）/ parent_missing（所属分组或父条目还没上传）/ invalid（参数或数据不合法）/ global_readonly（客户端改全局变量，只读镜像）/ field_duplicate（字段字典重复）/ lookup failed / transaction failed / 变更流水写入失败 / idempotency record failed|
   |results[].server|object|conflict 时的服务端版本（payload）|
   |cursor|int|推送后项目游标|
 
@@ -69,3 +69,8 @@ docs: |-
   - **拓扑序**：ops 按"父先子后"（先 group 后其下 api）
   - **幂等**：重复 `op_id` 直接返回上次结果
   - `client_write_enabled=false` 时一律 `rejected.readonly`
+  - **站内通知**：本次 push 至少有一条 op 真正落库（`status=ok` 且 `item_rev>0`）时，
+    向项目内其他成员各发一条聚合站内通知（标题「同步更新」，内容含设备名、项目名与变更条数）；
+    不含操作者本人；幂等重放、空 ops、全部 rejected/conflict 不发；通知失败不影响 push 结果。
+    若本次同步改了接口/文档，`/api/v1/item/revisions` 对应快照 `action=sync`、`source=sync`、
+    `device` 为本次设备名（未传 `device_name` 时为 `device_id`）。

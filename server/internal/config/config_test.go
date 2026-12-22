@@ -65,3 +65,40 @@ func TestLoadRejectsInvalidTrustedProxy(t *testing.T) {
 		t.Fatal("非法 TRUSTED_PROXIES 应拒绝启动")
 	}
 }
+
+// TestLoadBackupEncryptionAndPgDumpEnv 校验备份加密口令与 pg_dump 路径可由环境变量注入，
+// 且首尾空白被清理（避免复制粘贴换行导致派生密钥不一致）。
+func TestLoadBackupEncryptionAndPgDumpEnv(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{
+		"GIN_MODE":           "debug",
+		"BACKUP_ENABLED":     "true",
+		"BACKUP_ENCRYPT_KEY": "  super-secret-key  ",
+		"BACKUP_PG_DUMP":     " /usr/lib/postgresql/bin/pg_dump ",
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Backup.Enabled {
+		t.Fatal("BACKUP_ENABLED=true 未生效")
+	}
+	if cfg.Backup.EncryptKey != "super-secret-key" {
+		t.Fatalf("EncryptKey = %q, want trimmed super-secret-key", cfg.Backup.EncryptKey)
+	}
+	if cfg.Backup.PgDumpPath != "/usr/lib/postgresql/bin/pg_dump" {
+		t.Fatalf("PgDumpPath = %q", cfg.Backup.PgDumpPath)
+	}
+	if cfg.Backup.Retention != 7 {
+		t.Fatalf("Retention default = %d, want 7", cfg.Backup.Retention)
+	}
+}
+
+// TestLoadBackupKeyEmptyByDefault 校验未配置 BACKUP_ENCRYPT_KEY 时保持空（明文备份兼容）。
+func TestLoadBackupKeyEmptyByDefault(t *testing.T) {
+	cfg, err := loadWith(t, map[string]string{"GIN_MODE": "debug", "BACKUP_ENCRYPT_KEY": ""})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Backup.EncryptKey != "" || cfg.Backup.PgDumpPath != "" {
+		t.Fatalf("defaults = %+v, want empty encrypt key/pg_dump path", cfg.Backup)
+	}
+}

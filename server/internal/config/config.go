@@ -100,6 +100,13 @@ type BackupConfig struct {
 	Dir string `yaml:"dir"`
 	// Retention 保留最近 N 份备份，超出的按时间从旧到新删除；<=0 用默认 7（审核 H-13）。
 	Retention int `yaml:"retention"`
+	// EncryptKey 备份加密口令（环境变量 BACKUP_ENCRYPT_KEY）。非空时备份落盘前用
+	// AES-256-GCM 加密（文件名加 .enc）；为空保持明文备份（兼容既有 SQLite 行为）。
+	// 口令应使用高熵随机串，且不要写进仓库或日志。
+	EncryptKey string `yaml:"encrypt_key"`
+	// PgDumpPath pg_dump 可执行文件路径（环境变量 BACKUP_PG_DUMP），仅 postgres 驱动使用；
+	// 留空则从 PATH 查找。关闭内置备份用 enabled=false。
+	PgDumpPath string `yaml:"pg_dump_path"`
 }
 
 // AdminConfig 初始超级管理员。
@@ -147,6 +154,9 @@ func Load() (*Config, error) {
 	if err := validateTrustedProxies(cfg.Security.TrustedProxies); err != nil {
 		return nil, err
 	}
+	// 备份密钥/工具路径去除首尾空白，避免复制粘贴换行导致派生密钥不一致。
+	cfg.Backup.EncryptKey = strings.TrimSpace(cfg.Backup.EncryptKey)
+	cfg.Backup.PgDumpPath = strings.TrimSpace(cfg.Backup.PgDumpPath)
 	// 审核 H-22：生产环境必须显式配置 JWT_SECRET。随机密钥会让每次重启后的
 	// PAT（HMAC/AES 都由它派生）永久失效；debug 仍随机生成便于开箱使用。
 	if cfg.JWT.Secret == "" || cfg.JWT.Secret == defaultJWTSecret {
@@ -304,6 +314,8 @@ func applyEnvOverrides(cfg *Config) {
 	overrideInt(&cfg.Backup.IntervalMinutes, "BACKUP_INTERVAL_MIN")
 	overrideStr(&cfg.Backup.Dir, "BACKUP_DIR")
 	overrideInt(&cfg.Backup.Retention, "BACKUP_RETENTION")
+	overrideStr(&cfg.Backup.EncryptKey, "BACKUP_ENCRYPT_KEY")
+	overrideStr(&cfg.Backup.PgDumpPath, "BACKUP_PG_DUMP")
 	overrideStr(&cfg.Admin.Name, "ADMIN_NAME")
 	overrideStr(&cfg.Admin.Password, "ADMIN_PASSWORD")
 	overrideStr(&cfg.WebDir, "WEB_DIR")

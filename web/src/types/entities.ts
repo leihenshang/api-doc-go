@@ -93,6 +93,10 @@ export interface RevisionItem {
   id: number
   revision: number
   action: 'create' | 'update' | 'restore' | string
+  /** 来源入口：web（Web 保存/回滚）或 sync（客户端同步写入）。 */
+  source?: 'web' | 'sync' | string
+  /** 同步来源设备名（source=sync 时有值）。 */
+  device?: string
   actor_id: number
   create_time: string
 }
@@ -107,6 +111,21 @@ export interface FieldDiff {
 export interface RevisionDiff {
   revision: RevisionItem
   fields: FieldDiff[]
+}
+
+// ---- 同步活动（change_log 视角） ----
+export interface SyncActivityItem {
+  id: number
+  project_id: number
+  create_time: string
+  actor_id: number
+  actor_name: string
+  device: string
+  entity_type: string
+  entity_uid: string
+  op: string
+  sync_op_id?: string
+  result: string
 }
 
 // ---- 契约校验（RM-08） ----

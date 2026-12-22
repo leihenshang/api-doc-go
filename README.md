@@ -145,7 +145,8 @@ bash scripts/check.sh
 | `UPLOAD_DIR` | 上传目录 | `data/uploads` |
 | `WEB_DIR` | 前端产物目录（设了即由本服务托管 SPA） | 空 |
 | `ADMIN_NAME` / `ADMIN_PASSWORD` | 启动时种子的超管；release 必须显式配置口令 | `admin` / 随机（debug） |
-| `BACKUP_ENABLED` / `BACKUP_INTERVAL_MIN` / `BACKUP_DIR` / `BACKUP_RETENTION` | 内置备份（仅 SQLite，`VACUUM INTO` 一致性快照 + 轮转） | 关闭 / `BACKUP_DIR=data/backups` / `7` |
+| `BACKUP_ENABLED` / `BACKUP_INTERVAL_MIN` / `BACKUP_DIR` / `BACKUP_RETENTION` | 内置备份（SQLite `VACUUM INTO` / PostgreSQL `pg_dump` 一致性备份 + 轮转） | 关闭 / `BACKUP_DIR=data/backups` / `7` |
+| `BACKUP_ENCRYPT_KEY` / `BACKUP_PG_DUMP` | 备份加密口令（非空则备份落盘前 AES-256-GCM 加密，文件名加 `.enc`）；`pg_dump` 路径（留空从 PATH 查找） | 空 / 空 |
 | `LOG_RETENTION_DAYS` | 操作日志保留天数 | `70` |
 | `RATE_LIMIT_PER_MIN` / `AUTH_RATE_LIMIT_PER_MIN` | 全局限流与登录/注册限流（每 IP 每分钟，0 = 关闭） | 见 `internal/config` |
 
@@ -206,25 +207,44 @@ bash scripts/check.sh
 ## 数据与备份
 
 - 数据库与上传文件在 `data/` 与 `data/uploads/`（容器里是 `/app/data`、`/app/uploads` 两个卷）。
-- 内置备份仅支持 SQLite：`BACKUP_ENABLED=true` 后按 `BACKUP_INTERVAL_MIN` 用 `VACUUM INTO` 做一致性快照，
-  保留 `BACKUP_RETENTION` 份（默认每天一次、保留 7 份，文件权限 0600）；
-  `docker compose` 默认开启（`BACKUP_ENABLED=true`、`BACKUP_DIR=/app/data/backups`）。
+- **内置备份**：`BACKUP_ENABLED=true` 后按 `BACKUP_INTERVAL_MIN` 自动备份，保留 `BACKUP_RETENTION` 份（默认每天一次、保留 7 份，文件权限 0600）：
+  - SQLite：用 `VACUUM INTO` 生成一致性快照，文件名 `<时间戳>-apidoc.db`；
+  - PostgreSQL：调用 `pg_dump --format=custom --no-owner --no-privileges` 生成 `<时间戳>-apidoc.dump`
+    （需系统有 `pg_dump`，可用 `BACKUP_PG_DUMP` 指定路径）。**缺少 `pg_dump` 不会静默跳过**：启动即打印告警，
+    并在 `GET /api/health` 的 `backup.available=false` + `backup.reason` 标记「备份未启用」；后台循环仍保留，
+    装好 `pg_dump` 后下一轮自动恢复。连接参数通过 `PG*` 环境变量传给 `pg_dump`，口令不进命令行参数。
+  - `docker compose` 默认开启 SQLite 备份（`BACKUP_ENABLED=true`、`BACKUP_DIR=/app/data/backups`）。
+- **备份加密**：设置 `BACKUP_ENCRYPT_KEY`（建议高熵随机串，如 `openssl rand -hex 32`）后，备份**落盘前**用
+  AES-256-GCM 加密（口令经 SHA-256 派生 32 字节密钥、随机 nonce、64 KiB 分块，文件后缀 `.enc`，权限 0600），
+  明文临时文件加密后立即删除；不设置则保持明文备份（兼容既有 SQLite 行为）。密钥不写入日志，**必须与备份文件
+  分开保管**（密钥丢失则备份无法恢复）。
 - **备份与恢复基线（R8）**
   - 目标：RPO ≤ 24 小时（可把 `BACKUP_INTERVAL_MIN` 调到 60 缩短到 1 小时）、RTO ≤ 30 分钟。
   - 备份目录 `data/backups/` 必须落在持久卷，并定期复制到异机 / 对象存储（同机磁盘损坏时本机备份不可用）。
-  - PostgreSQL：每日 `pg_dump`（至少保留 7 份，建议 30 天并异机保存）；恢复用 `pg_restore` 导入空库后启动服务端。
+  - PostgreSQL：内置每日 `pg_dump`（至少保留 7 份，建议 30 天并异机保存），也可配合托管快照；
+    恢复用 `pg_restore` 导入空库后启动服务端。
   - 每季度至少做一次恢复演练：从一份真实备份恢复、启动服务、登录并抽查项目 / 同步数据。
 - **SQLite 恢复步骤**（会覆盖当前库，先停服务）：
   1. 停止服务：`docker compose stop apidoc`（二进制部署则停进程）。
-  2. 选备份：`ls data/backups/*-apidoc.db`（文件名带时间戳，按时间倒序取需要的那份）。
+  2. 选备份：`ls data/backups/*-apidoc.db*`（文件名带时间戳，按时间倒序取需要的那份；加密备份以 `.enc` 结尾）。
   3. 执行恢复（任选一种）：
      - 二进制部署：`go run ./cmd/restore -backup data/backups/<备份文件> -db data/apidoc.db`
      - 容器部署：`docker compose run --rm --entrypoint /app/apirestore apidoc -backup /app/data/backups/<备份文件> -db /app/data/apidoc.db`
-  4. 恢复工具会先对备份执行 `PRAGMA quick_check`，校验通过后把当前库另存为
-     `<db>.before-restore-<时间>`，删掉旧的 `-wal/-shm/-journal` 旁路文件，再原子替换数据库（权限 0600）。
+     - 加密备份：加 `BACKUP_ENCRYPT_KEY=<口令>` 环境变量或 `-key-file <密钥文件>`；缺密钥 / 错密钥会直接拒绝且**不改动当前库**。
+  4. 恢复工具会先判断备份是否加密（加密备份先解密到权限 0600 的临时文件，结束即清理），再对备份执行
+     `PRAGMA quick_check`，校验通过后把当前库另存为 `<db>.before-restore-<时间>`，删掉旧的 `-wal/-shm/-journal`
+     旁路文件，再原子替换数据库（权限 0600）。
   5. 启动服务：`docker compose up -d apidoc`，登录并抽查数据；确认无误后再手动清理旧库快照。
+- **PostgreSQL 恢复步骤**（先停服务端，目标库为空库）：
+  1. 执行恢复：`go run ./cmd/restore -driver postgres -dsn 'host=... user=... password=... dbname=apidoc' -backup data/backups/<时间戳>-apidoc.dump[.enc]`
+     （加密备份同样用 `BACKUP_ENCRYPT_KEY` 或 `-key-file`；可用 `-pg-restore` 指定 `pg_restore` 路径）。
+  2. 工具先 `pg_restore --list` 校验归档完整性，再以 `--no-owner --no-privileges --exit-on-error` 导入；
+     命令用参数逐个传递（无 shell 拼接），连接参数走 `PG*` 环境变量，口令不进命令行。`pg_restore` 无整库回滚，
+     所以务必先停服务并备份/确认目标库。
+  3. 启动服务端并抽查数据。
 - **数据库与备份含明文业务数据（变量表可能存令牌），不要提交进仓库、不要贴进 issue。**
-  `server/.gitignore` 已忽略 `*.db`、`*.db-*`、`*.db.bak*`、`data/backups/` 等。
+  设置 `BACKUP_ENCRYPT_KEY` 只保护备份文件本身，密钥与备份都需妥善保管。
+  `server/.gitignore` 已忽略 `*.db`、`*.db-*`、`*.db.bak*`、`*.db.enc`、`*.dump*`、`data/backups/` 等。
 
 ## 目录结构
 

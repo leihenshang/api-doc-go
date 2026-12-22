@@ -122,6 +122,7 @@ func registerRoutes(g *gin.RouterGroup, h *handler.Handler, entitySeg string) {
 		g.GET("/sync/state", h.SyncState)
 		g.GET("/sync/changes", h.SyncChanges)
 		g.GET("/sync/snapshot", h.SyncSnapshot)
+		g.GET("/sync/activity", h.SyncActivity)
 		g.POST("/sync/push", h.SyncPush)
 	}
 	// 项目与成员

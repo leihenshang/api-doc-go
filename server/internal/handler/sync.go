@@ -80,6 +80,24 @@ func (h *Handler) SyncSnapshot(c *gin.Context) {
 	response.OK(c, out)
 }
 
+// SyncActivity GET /api/v1/sync/activity?project_id=&limit=
+// 返回项目最近的同步/变更活动（change_log 视角，含操作者用户名、设备、条目与结果）。
+func (h *Handler) SyncActivity(c *gin.Context) {
+	pid, _ := strconv.ParseUint(c.Query("project_id"), 10, 64)
+	if pid == 0 {
+		response.Fail(c, errcode.CodeParamError, "project_id 必填")
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	p := principal(c)
+	out, err := h.svc.SyncActivity(c.Request.Context(), p.UserID, p.Type, pid, limit)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	response.OK(c, out)
+}
+
 // SyncPush POST /api/sync/push
 func (h *Handler) SyncPush(c *gin.Context) {
 	var req service.SyncPushReq

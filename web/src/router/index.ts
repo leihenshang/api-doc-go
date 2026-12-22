@@ -68,6 +68,12 @@ const routes: RouteRecordRaw[] = [
                 component: () => import('@/views/project/VariableView.vue'),
                 meta: { title: '变量', requiresAuth: true },
             },
+            {
+                path: 'projects/:projectId/sync-activity',
+                name: 'projectSyncActivity',
+                component: () => import('@/views/project/SyncActivityView.vue'),
+                meta: { title: '同步活动', requiresAuth: true },
+            },
 
             // 全局
             { path: 'notifications', name: 'notifications', component: () => import('@/views/NotificationView.vue'), meta: { title: '我的通知' } },

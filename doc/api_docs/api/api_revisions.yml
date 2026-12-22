@@ -34,7 +34,19 @@ docs: |-
   |id|是|uint|接口/文档 ID|
 
   ## 响应 data
-  - `[{ id, revision, action, actor_id, create_time }]`，按 revision 倒序，最多 50 条；`id` 为快照 ID（diff/回滚用）。
+  - `[{ id, revision, action, source, device?, actor_id, create_time }]`，按 revision 倒序，最多 50 条；`id` 为快照 ID（diff/回滚用）。
+
+  ## 响应字段
+  |字段名|类型|说明|
+  |:--|:--|:--|
+  |id|uint|快照 ID（diff / 回滚用）|
+  |revision|int|对应的 `change_log.id`|
+  |action|string|create / update / restore / sync（sync = 客户端同步写入）|
+  |source|string|来源入口：`web`（Web 创建/更新/回滚）或 `sync`（客户端同步写入）|
+  |device|string|来源设备名（仅 `source=sync` 时返回）：取对应变更流水的 device，设备名缺省回落设备 ID；Web 保存不返回；流水已过保留期被清理时也不返回|
+  |actor_id|uint|操作者用户 ID|
+  |create_time|string|快照写入时间（RFC3339）|
 
   ## 备注
-  - 每次 Web 创建/保存/回滚各留一份快照；超过 50 条自动裁剪旧记录。
+  - 每次 Web 创建/保存/回滚与客户端同步写入各留一份快照；超过 50 条自动裁剪旧记录。
+  - `source` 由快照 `action` 推导；`device` 通过 `revision` 关联 `change_log` 得到，无需额外表字段。

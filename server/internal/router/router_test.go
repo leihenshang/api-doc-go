@@ -274,6 +274,36 @@ func TestVersionedPrefixAndLegacyCompat(t *testing.T) {
 	}
 }
 
+// TestSyncActivityRoute 同步活动接口挂在受保护组内（两套前缀都可访问）：
+// 未登录 34，登录后返回项目活动数组。
+func TestSyncActivityRoute(t *testing.T) {
+	t.Parallel()
+	engine, svc := newTestEngine(t)
+	ctx := t.Context()
+	if _, err := svc.InitAdmin(ctx, "admin", "admin123"); err != nil {
+		t.Fatalf("InitAdmin: %v", err)
+	}
+	out, code := do(t, engine, http.MethodPost, "/api/v1/user/login", "",
+		map[string]any{"name": "admin", "pwd": "admin123"})
+	token, _ := mustOK(t, out, code, "v1 登录").(map[string]any)["token"].(string)
+
+	// 未登录必须拒绝。
+	for _, p := range []string{"/api/v1/sync/activity?project_id=1", "/api/sync/activity?project_id=1"} {
+		out, _ = do(t, engine, http.MethodGet, p, "", nil)
+		if out.Code != errcode.CodeUnauthorized {
+			t.Fatalf("%s 未登录应返回 34，got %d", p, out.Code)
+		}
+	}
+
+	out, code = do(t, engine, http.MethodGet, "/api/v1/sync/activity?project_id=1&limit=10", token, nil)
+	if out.Code != errcode.CodeSuccess {
+		t.Fatalf("同步活动查询失败: %+v", out)
+	}
+	if _, ok := out.Data.([]any); !ok {
+		t.Fatalf("同步活动 data 应为数组，got %#v", out.Data)
+	}
+}
+
 // TestProxyRouteVersionedOnly 在线调试只挂 v1；历史前缀不新增（P2-27）。
 func TestProxyRouteVersionedOnly(t *testing.T) {
 	t.Parallel()

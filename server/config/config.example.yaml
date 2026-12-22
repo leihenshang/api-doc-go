@@ -46,15 +46,23 @@ security:
 log:
   retention_days: 70
 
-# 定时备份（BACKUP_ENABLED / BACKUP_INTERVAL_MIN / BACKUP_DIR / BACKUP_RETENTION）
-# 仅 SQLite 支持内置备份：用 VACUUM INTO 生成一致性快照（含 WAL 已提交事务）。
-# PostgreSQL 生产环境请使用 pg_dump 或托管快照。
+# 定时备份（BACKUP_ENABLED / BACKUP_INTERVAL_MIN / BACKUP_DIR / BACKUP_RETENTION /
+#           BACKUP_ENCRYPT_KEY / BACKUP_PG_DUMP）
+# SQLite：用 VACUUM INTO 生成一致性快照（<时间戳>-apidoc.db，含 WAL 已提交事务）。
+# PostgreSQL：调用 pg_dump 自定义格式（<时间戳>-apidoc.dump，需装 postgresql-client，
+#             可用 pg_dump_path/BACKUP_PG_DUMP 指定路径；缺失时启动告警并在
+#             /api/health 标记 backup.available=false「备份未启用」，循环保留不会静默跳过）。
 backup:
   enabled: false
   interval_minutes: 1440
   dir: data/backups
   # 保留最近 N 份，超出的从旧到新删除（默认 7）
   retention: 7
+  # 备份加密口令（建议用环境变量 BACKUP_ENCRYPT_KEY 注入，勿写入仓库/日志）；
+  # 非空时备份落盘前 AES-256-GCM 加密，文件名加 .enc；留空 = 明文备份（兼容旧行为）
+  encrypt_key: ""
+  # pg_dump 可执行文件路径（仅 postgres 驱动；留空从 PATH 查找）
+  pg_dump_path: ""
 
 # 初始超级管理员（ADMIN_NAME / ADMIN_PASSWORD）。
 # 生产（run_mode=release）必须显式设置 ADMIN_PASSWORD，否则拒绝启动；

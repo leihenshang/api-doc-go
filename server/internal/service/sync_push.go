@@ -6,6 +6,8 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 
 	"apidoc/internal/model"
 	"apidoc/internal/repository"
@@ -46,6 +48,9 @@ func (s *Service) SyncPush(ctx context.Context, userID uint64, typ int8, req *Sy
 	writeDisabled := proj != nil && proj.ClientWriteEnabled != nil && !*proj.ClientWriteEnabled
 
 	out := make([]SyncOpOut, 0, len(req.Ops))
+	// applied 统计本次请求真正落库的变更数（不含幂等重放、rejected/空变更），
+	// 用于「有实际变更才通知项目其他成员」：空 push / 全部 rejected / 重试不发通知。
+	applied := 0
 	for _, op := range req.Ops {
 		// 幂等
 		if prev, err := s.repo.GetSyncOp(ctx, req.ProjectID, op.OpID); err == nil && prev != nil {
@@ -54,7 +59,14 @@ func (s *Service) SyncPush(ctx context.Context, userID uint64, typ int8, req *Sy
 			})
 			continue
 		}
-		out = append(out, s.execOp(ctx, userID, typ, req, op, writeDisabled))
+		res := s.execOp(ctx, userID, typ, req, op, writeDisabled)
+		out = append(out, res)
+		if res.Status == SyncStatusOK && res.ItemRev > 0 {
+			applied++
+		}
+	}
+	if applied > 0 {
+		s.notifySyncPush(ctx, userID, req, proj, applied)
 	}
 	// P2-5：批量写入已经提交，但游标读不出来时不能假装 cursor=0 ——
 	// 客户端会以为自己的游标最旧，下一轮从 0 全量重拉。宁可让本次响应失败，让它重试。
@@ -63,6 +75,35 @@ func (s *Service) SyncPush(ctx context.Context, userID uint64, typ int8, req *Sy
 		return nil, err
 	}
 	return &SyncPushResp{Results: out, Cursor: cur}, nil
+}
+
+// notifySyncPush 向项目其他成员发送一条聚合的站内通知（「设备 X 同步了 N 项更新」）。
+//
+// 旁路 best-effort：通知失败只记日志，不影响 push 结果（写入已经提交，
+// 让 push 失败会导致客户端重试并产生重复提示）。排除操作者本人；成员查不到时跳过。
+func (s *Service) notifySyncPush(ctx context.Context, actor uint64, req *SyncPushReq, proj *model.Project, applied int) {
+	ctx = context.WithoutCancel(ctx)
+	members, err := s.repo.ListMembers(ctx, req.ProjectID)
+	if err != nil {
+		log.Printf("sync notify: list members project=%d: %v", req.ProjectID, err)
+		return
+	}
+	device := deviceNameOf(req)
+	if device == "" {
+		device = "未知设备"
+	}
+	content := fmt.Sprintf("设备 %s 同步了 %d 项更新", device, applied)
+	if proj != nil && proj.Title != "" {
+		content = fmt.Sprintf("设备 %s 在项目「%s」同步了 %d 项更新", device, proj.Title, applied)
+	}
+	for _, m := range members {
+		if m.UserID == actor {
+			continue
+		}
+		if err := s.Notify(ctx, m.UserID, "同步更新", content); err != nil {
+			log.Printf("sync notify: user=%d project=%d: %v", m.UserID, req.ProjectID, err)
+		}
+	}
 }
 
 // errOpRollback 只用于在事务回调里请求回滚：业务结果已经写进 res，不需要真的返回错误。

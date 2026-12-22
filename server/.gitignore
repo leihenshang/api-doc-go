@@ -14,6 +14,10 @@
 *.db-*
 # .db.bak-<时间戳> 等备份
 *.db.bak*
+# 加密备份（*.db.enc）与 PostgreSQL 备份（*.dump / *.dump.enc）
+*.db.enc
+*.dump
+*.dump.enc
 *.sqlite
 *.sqlite3
 # .sqlite-wal / .sqlite3-shm 等旁路文件

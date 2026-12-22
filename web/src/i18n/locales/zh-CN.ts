@@ -192,6 +192,7 @@ export default {
     actionUpdate: '保存',
     actionRestore: '回滚',
     actionSync: '客户端同步',
+    device: '设备：{device}',
   },
   api: {
     nameRequired: '请输入接口名称',
@@ -547,6 +548,7 @@ export default {
     docs: '文档',
     fields: '字段映射',
     variables: '变量',
+    syncActivity: '同步活动',
     bugs: '备忘清单',
     trash: '回收站',
   },

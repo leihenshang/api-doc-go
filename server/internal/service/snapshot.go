@@ -52,11 +52,32 @@ func (s *Service) ListRevisions(ctx context.Context, userID uint64, userType int
 	if err != nil {
 		return nil, err
 	}
+	changes := s.revisionChanges(ctx, items)
 	out := make([]dto.RevisionItem, 0, len(items))
 	for i := range items {
-		out = append(out, snapshotItem(&items[i]))
+		out = append(out, snapshotItem(&items[i], changes[items[i].Revision]))
 	}
 	return out, nil
+}
+
+// revisionChanges 批量取快照 revision 对应的变更流水（revision 即 change_log.id）。
+// 来源信息是审计增强：查询失败或流水已被清理只降级为「来源未知」，不阻断历史列表。
+func (s *Service) revisionChanges(ctx context.Context, snaps []model.ContentSnapshot) map[int64]model.ChangeLog {
+	ids := make([]int64, 0, len(snaps))
+	for i := range snaps {
+		if snaps[i].Revision > 0 {
+			ids = append(ids, snaps[i].Revision)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	changes, err := s.repo.ChangeLogsByIDs(ctx, ids)
+	if err != nil {
+		log.Printf("revision source lookup failed: %v", err)
+		return nil
+	}
+	return changes
 }
 
 // RevisionDiff 比较所选历史快照与当前内容，返回变化字段。
@@ -81,8 +102,9 @@ func (s *Service) RevisionDiff(ctx context.Context, userID uint64, userType int8
 	if err != nil {
 		return nil, fmt.Errorf("解析当前内容: %w", err)
 	}
+	changes := s.revisionChanges(ctx, []model.ContentSnapshot{*snap})
 	return &dto.RevisionDiff{
-		Revision: snapshotItem(snap),
+		Revision: snapshotItem(snap, changes[snap.Revision]),
 		Fields:   diffSnapshot(entityType, before, after),
 	}, nil
 }
@@ -212,9 +234,32 @@ func (s *Service) restoreDocSnapshot(ctx context.Context, userID uint64, cur *mo
 	return nil
 }
 
-// snapshotItem 快照 → 列表项。
-func snapshotItem(s *model.ContentSnapshot) dto.RevisionItem {
-	return dto.RevisionItem{ID: s.ID, Revision: s.Revision, Action: s.Action, ActorID: s.ActorID, CreateTime: s.CreateTime}
+// snapshotItem 快照 → 列表项；ch 为该快照 revision 对应的变更流水（缺失时为零值）。
+func snapshotItem(s *model.ContentSnapshot, ch model.ChangeLog) dto.RevisionItem {
+	source := revisionSource(s.Action)
+	device := ""
+	// 来源设备只对同步写入有意义：Web 保存的流水 device 固定是 "web"，不当作设备名展示。
+	if source == "sync" {
+		device = ch.Device
+	}
+	return dto.RevisionItem{
+		ID:         s.ID,
+		Revision:   s.Revision,
+		Action:     s.Action,
+		Source:     source,
+		Device:     device,
+		ActorID:    s.ActorID,
+		CreateTime: s.CreateTime,
+	}
+}
+
+// revisionSource 由快照动作推导来源入口：sync 只有客户端同步写入才产生，
+// 其余（create/update/restore）都来自 Web 端。
+func revisionSource(action string) string {
+	if action == model.SnapshotActionSync {
+		return "sync"
+	}
+	return "web"
 }
 
 // payloadMap 把 JSON 载荷转为字段 map。

@@ -69,6 +69,65 @@ func (r *Repository) SetLastChange(tx *gorm.DB, entityType string, id uint64, ch
 	return db.Table(col).Where("id = ?", id).Update("last_change_id", changeID).Error
 }
 
+// ChangeLogsByIDs 按 id 批量取变更流水（快照 revision 即 change_log.id），返回 id → 行。
+// 流水已过保留期被清理时缺项，由调用方按「来源未知」处理。
+func (r *Repository) ChangeLogsByIDs(ctx context.Context, ids []int64) (map[int64]model.ChangeLog, error) {
+	out := make(map[int64]model.ChangeLog, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []model.ChangeLog
+	if err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ID] = row
+	}
+	return out, nil
+}
+
+// SyncActivityRow 同步活动查询行：change_log 为主，关联操作者用户名与 push 幂等记录。
+type SyncActivityRow struct {
+	ID           int64     `gorm:"column:id"`
+	ProjectID    uint64    `gorm:"column:project_id"`
+	EntityType   string    `gorm:"column:entity_type"`
+	ExtUID       string    `gorm:"column:ext_uid"`
+	Op           string    `gorm:"column:op"`
+	Actor        uint64    `gorm:"column:actor"`
+	Device       string    `gorm:"column:device"`
+	CreateTime   time.Time `gorm:"column:create_time"`
+	ActorName    string    `gorm:"column:actor_name"`
+	SyncOpID     string    `gorm:"column:sync_op_id"`
+	SyncOpStatus string    `gorm:"column:sync_op_status"`
+}
+
+// ListSyncActivity 按项目倒序取最近同步/变更活动。
+//
+// 数据源用 change_log（每次成功写入都会落一条，Web 与 sync 两个入口都覆盖）；
+// actor 名称与 sync_op 用标量子查询关联，避免一对多 JOIN 把同一行流水放大成多行。
+// sync_op 只在 status='ok' 时关联：conflict 的 item_rev 指向的是「旧版本流水」，
+// 若不过滤会把冲突记录错误挂到上一条成功变更上。
+func (r *Repository) ListSyncActivity(ctx context.Context, projectID uint64, limit int) ([]SyncActivityRow, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	var rows []SyncActivityRow
+	err := r.db.WithContext(ctx).Raw(`
+SELECT c.id, c.project_id, c.entity_type, c.ext_uid, c.op, c.actor, c.device, c.create_time,
+       COALESCE((SELECT u.name FROM user_info u WHERE u.id = c.actor), '') AS actor_name,
+       COALESCE((SELECT o.op_id FROM sync_op o
+                  WHERE o.project_id = c.project_id AND o.item_rev = c.id AND o.status = 'ok'
+                  ORDER BY o.create_time DESC LIMIT 1), '') AS sync_op_id,
+       COALESCE((SELECT o.status FROM sync_op o
+                  WHERE o.project_id = c.project_id AND o.item_rev = c.id AND o.status = 'ok'
+                  ORDER BY o.create_time DESC LIMIT 1), '') AS sync_op_status
+FROM change_log c
+WHERE c.project_id = ?
+ORDER BY c.id DESC
+LIMIT ?`, projectID, limit).Scan(&rows).Error
+	return rows, err
+}
+
 // LatestChangeID 项目当前游标（change_log 最大 id）。
 func (r *Repository) LatestChangeID(ctx context.Context, projectID uint64) (int64, error) {
 	var id int64

@@ -57,6 +57,7 @@ func newTestHandler(t *testing.T) (*Handler, *gin.Engine, *service.Service) {
 	auth := engine.Group("/api", middleware.AuthOrPAT(cfg.JWT.Secret, h.VerifyPAT))
 	auth.GET("/user/me", h.Me)
 	auth.GET("/user/list", h.ListUsers)
+	auth.GET("/sync/activity", h.SyncActivity)
 	return h, engine, svc
 }
 
