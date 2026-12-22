@@ -298,6 +298,18 @@ func (s *Service) DeleteApi(ctx context.Context, userID uint64, typ int8, id uin
 	if err := s.repo.DeleteApi(ctx, id); err != nil {
 		return err
 	}
+	samples, err := s.repo.ListApiReturnSamples(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, ex := range samples {
+		if err := s.repo.DeleteApiReturnSample(ctx, ex.ID); err != nil {
+			return err
+		}
+		if ex.ExtUID != "" {
+			s.recordChange(model.SyncTypeExample, ex.ExtUID, a.ProjectID, ex.ID, model.SyncOpDelete, userID)
+		}
+	}
 	s.recordChange(model.SyncTypeAPI, a.ExtUID, a.ProjectID, a.ID, model.SyncOpDelete, userID)
 	return nil
 }

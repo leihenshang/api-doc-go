@@ -165,3 +165,40 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// Deleting an API through sync cascades soft-deleting its response samples and
+// writes delete change rows for both, so other devices converge together.
+func TestSyncAPIDeleteCascadesResponseExamples(t *testing.T) {
+	t.Parallel()
+	f := newVarFixture(t)
+	api := f.newAPI(t, "cascade", "https://example.test/api", "")
+	ex := &model.ApiReturnSample{ProjectID: f.proj.ID, ApiID: api.ID, ExtUID: "sample-cascade", Name: "s", SampleText: "{}", Status: 200}
+	if err := f.s.repo.CreateApiReturnSample(f.ctx, ex); err != nil {
+		t.Fatalf("CreateApiReturnSample: %v", err)
+	}
+	resp, err := f.s.SyncPush(f.ctx, f.admin.ID, f.admin.Type, &SyncPushReq{
+		ProjectID: f.proj.ID,
+		Ops: []SyncOpIn{{
+			OpID: "cascade-api-del", Op: model.SyncOpDelete, Type: model.SyncTypeAPI, UID: api.ExtUID,
+		}},
+	})
+	if err != nil || len(resp.Results) != 1 || resp.Results[0].Status != SyncStatusOK {
+		t.Fatalf("delete api: resp=%+v err=%v", resp, err)
+	}
+	if _, err := f.s.repo.GetApiReturnSample(f.ctx, ex.ID); err == nil {
+		t.Error("response example should be soft-deleted with its API")
+	}
+	ch, err := f.s.SyncChanges(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, 0, 200)
+	if err != nil {
+		t.Fatalf("SyncChanges: %v", err)
+	}
+	gotExampleDelete := false
+	for _, it := range ch.Items {
+		if it.Type == model.SyncTypeExample && it.UID == "sample-cascade" && (it.Deleted || it.Op == model.SyncOpDelete) {
+			gotExampleDelete = true
+		}
+	}
+	if !gotExampleDelete {
+		t.Errorf("changes missing cascaded example delete: %+v", ch.Items)
+	}
+}

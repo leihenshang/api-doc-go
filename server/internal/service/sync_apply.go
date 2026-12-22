@@ -400,9 +400,41 @@ func (s *Service) applyDelete(ctx context.Context, r *repository.Repository, use
 		// 条目不存在：删除是幂等的，直接返回 ok。
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: 0}
 	}
+	// 删除接口时级联删除其响应示例，并逐条写删除流水，其他设备才能同步移除。
+	if op.Type == model.SyncTypeAPI {
+		if bad := s.cascadeDeleteAPISamples(ctx, r, req.ProjectID, id, userID, device); bad != nil {
+			bad.OpID = op.OpID
+			return *bad
+		}
+	}
 	cid, err := s.appendChangeTx(ctx, r, op.Type, op.UID, req.ProjectID, id, model.SyncOpDelete, userID, device)
 	if err != nil {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "变更流水写入失败"}
 	}
 	return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: cid}
+}
+
+// cascadeDeleteAPISamples soft-deletes every active response example of apiID
+// and appends a delete change per example. Runs inside the delete op's
+// transaction so API and examples disappear together.
+func (s *Service) cascadeDeleteAPISamples(ctx context.Context, r *repository.Repository, projectID, apiID, userID uint64, device string) *SyncOpOut {
+	samples, err := r.ListApiReturnSamples(ctx, apiID)
+	if err != nil {
+		out := SyncOpOut{Status: SyncStatusRejected, Reason: "lookup failed"}
+		return &out
+	}
+	for _, ex := range samples {
+		if err := r.DeleteApiReturnSample(ctx, ex.ID); err != nil {
+			out := SyncOpOut{Status: SyncStatusRejected, Reason: "invalid"}
+			return &out
+		}
+		if ex.ExtUID == "" {
+			continue
+		}
+		if _, err := s.appendChangeTx(ctx, r, model.SyncTypeExample, ex.ExtUID, projectID, ex.ID, model.SyncOpDelete, userID, device); err != nil {
+			out := SyncOpOut{Status: SyncStatusRejected, Reason: "变更流水写入失败"}
+			return &out
+		}
+	}
+	return nil
 }
