@@ -33,16 +33,23 @@ docs: |-
   |参数名|必选|类型|说明|
   |:--|:--|:--|:--|
   |project_id|是|int|项目 ID|
+  |since|否|int|客户端本地项目游标；传了则额外返回待拉取变更行数|
+  |global_since|否|int|客户端本地全局变量游标；传了则额外返回全局变量待更新行数|
 
   ## 统一响应
   - `{ "code": 200, "msg": "success", "data": { "cursor", "oldest_available" } }`
+  - 传入 `since` 或 `global_since` 时额外包含 `pending_count`、`pending_global_count`。
 
   ## 响应字段
   |字段名|类型|说明|
   |:--|:--|:--|
   |cursor|int|项目当前游标（change_log 最大 id）|
   |oldest_available|int|流水窗口下界（gap 判定用）|
+  |global_cursor|int|全局变量最新变更 id|
+  |pending_count|int|`since` 之后本项目待拉取的变更流水行数（仅传游标时返回）|
+  |pending_global_count|int|`global_since` 之后全局变量待拉取的变更流水行数（仅传游标时返回）|
 
   ## 备注
   - 本地 `cursor < 服务端 cursor` 时需要增量拉取。
+  - `pending_count` 按 change_log 行数统计；change_log.id 跨项目全局递增，不能用游标差估算。
   - `since < oldest_available` 时 `changes` 返回 `gap:true`，须改走 snapshot。

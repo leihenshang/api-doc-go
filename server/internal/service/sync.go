@@ -99,6 +99,49 @@ func clampSnapshotLimit(limit int) int {
 	return limit
 }
 
+// SyncStateCounts is the /sync/state reply for clients that send their local
+// cursors (`since` / `global_since`): the same cursor fields plus how many
+// change rows are actually pending. It is an additive extension: older clients
+// never send the query and keep reading SyncStateResp.
+type SyncStateCounts struct {
+	Cursor             int64 `json:"cursor"`
+	OldestAvailable    int64 `json:"oldest_available"`
+	GlobalCursor       int64 `json:"global_cursor,omitempty"`
+	PendingCount       int   `json:"pending_count"`
+	PendingGlobalCount int   `json:"pending_global_count"`
+}
+
+// SyncStateSince 探测游标并统计客户端游标之后真正待拉取的变更条数。
+// 条数按 change_log 行数而非游标差值计算：change_log.id 跨项目全局递增，
+// 游标差会把别的项目的流水也算进来。
+func (s *Service) SyncStateSince(ctx context.Context, userID uint64, typ int8, projectID uint64, since, globalSince int64) (*SyncStateCounts, error) {
+	state, err := s.SyncState(ctx, userID, typ, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if since < 0 {
+		since = 0
+	}
+	if globalSince < 0 {
+		globalSince = 0
+	}
+	pc, err := s.repo.CountChangesBetween(ctx, projectID, since, state.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	gc, err := s.repo.CountChangesBetween(ctx, 0, globalSince, state.GlobalCursor)
+	if err != nil {
+		return nil, err
+	}
+	return &SyncStateCounts{
+		Cursor:             state.Cursor,
+		OldestAvailable:    state.OldestAvailable,
+		GlobalCursor:       state.GlobalCursor,
+		PendingCount:       pc,
+		PendingGlobalCount: gc,
+	}, nil
+}
+
 // SyncChanges 增量拉取。
 func (s *Service) SyncChanges(ctx context.Context, userID uint64, typ int8, projectID uint64, since int64, limit int) (*SyncChangesResp, error) {
 	// 越权读防护：变更流含全量接口定义（URL/请求头/请求体/响应样例）

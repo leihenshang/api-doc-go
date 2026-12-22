@@ -23,6 +23,19 @@ func (h *Handler) SyncState(c *gin.Context) {
 		return
 	}
 	p := principal(c)
+	// Optional cursor hints: when the client sends them, the reply also carries
+	// how many change rows are pending (accurate count, not cursor arithmetic).
+	if c.Query("since") != "" || c.Query("global_since") != "" {
+		since, _ := strconv.ParseInt(c.Query("since"), 10, 64)
+		globalSince, _ := strconv.ParseInt(c.Query("global_since"), 10, 64)
+		out, err := h.svc.SyncStateSince(c.Request.Context(), p.UserID, p.Type, pid, since, globalSince)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		response.OK(c, out)
+		return
+	}
 	out, err := h.svc.SyncState(c.Request.Context(), p.UserID, p.Type, pid)
 	if err != nil {
 		fail(c, err)

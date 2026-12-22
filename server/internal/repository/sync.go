@@ -90,6 +90,19 @@ func (r *Repository) LatestGlobalChangeID(ctx context.Context) (int64, error) {
 	return id, err
 }
 
+// CountChangesBetween 统计 (after, upTo] 区间内的变更流水条数（项目游标只增不减，
+// 用上界对齐同一次 State 返回的 cursor，避免与并发写入抢跑）。
+func (r *Repository) CountChangesBetween(ctx context.Context, projectID uint64, after, upTo int64) (int, error) {
+	if upTo <= after {
+		return 0, nil
+	}
+	var n int64
+	err := r.db.WithContext(ctx).Model(&model.ChangeLog{}).
+		Where("project_id = ? AND id > ? AND id <= ?", projectID, after, upTo).
+		Count(&n).Error
+	return int(n), err
+}
+
 // OldestChangeID 流水窗口下界（gap 判定用）。
 func (r *Repository) OldestChangeID(ctx context.Context, projectID uint64) (int64, error) {
 	var id int64
