@@ -86,6 +86,12 @@ function confirmLogout(): void {
 </template>
 
 <style scoped>
+/* 作为顶栏 flex 子项时自身也需 flex 居中，避免 inline 行盒基线把头像顶高 */
+.user-menu {
+  display: inline-flex;
+  align-items: center;
+}
+
 .account {
   display: inline-flex;
   align-items: center;

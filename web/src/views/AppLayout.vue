@@ -106,7 +106,7 @@ const logout = useLogout()
     <!-- 顶部单行：左品牌+项目、中段页签（未入项目时显示全局页签）、右侧搜索/操作/通知/用户 -->
     <header class="hdr">
       <div class="hdr-left">
-        <div class="brand" title="API-DOC-GO">
+        <div class="brand" :class="{ 'brand--aligned': inProject }" title="API-DOC-GO">
           <span class="brand-mark"><repo-mark /></span>
           <span class="brand-text">API-DOC-GO</span>
         </div>
@@ -205,16 +205,21 @@ const logout = useLogout()
   height: 100%;
 }
 
-/* 品牌区仅作标识，不再承担跳转（入口移到横向菜单最前的项目管理图标） */
+/* 项目内：品牌区与左侧树等宽（扣除顶栏左内边距与品牌/tab 间距），让项目切换从侧栏右缘起排 */
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   flex: 0 0 auto;
+  box-sizing: border-box;
   height: 30px;
   padding: 0 2px;
   user-select: none;
   cursor: default;
+}
+
+.brand--aligned {
+  flex-basis: calc(var(--app-side-w, 264px) - 20px);
 }
 
 .brand-mark {
@@ -423,6 +428,10 @@ const logout = useLogout()
 
   .switch {
     width: 126px;
+  }
+
+  .brand--aligned {
+    flex-basis: auto;
   }
 
   .brand-text {

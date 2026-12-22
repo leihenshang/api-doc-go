@@ -243,6 +243,9 @@ watch(() => route.fullPath, () => {
   border-radius: 8px;
   padding: 0;
   overflow: hidden;
+  /* n-modal 不带 preset 时无卡片背景，需显式给白底，否则内容透出遮罩 */
+  background: var(--app-panel, #ffffff);
+  color: var(--app-text, #1f2329);
 }
 
 .gs-box {

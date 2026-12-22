@@ -2,6 +2,7 @@
 
 :root {
   --app-header-h: 48px;
+  --app-side-w: 264px;
   --app-bg: #f5f6f8;
   --app-panel: #ffffff;
   --app-panel-sub: #fafbfc;
@@ -92,8 +93,8 @@ body {
 }
 
 .split-tree {
-  flex: 0 0 264px;
-  width: 264px;
+  flex: 0 0 var(--app-side-w);
+  width: var(--app-side-w);
   min-height: 0;
   display: flex;
   background: var(--app-panel);
