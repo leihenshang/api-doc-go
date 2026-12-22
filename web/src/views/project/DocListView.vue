@@ -400,7 +400,7 @@ onMounted(() => {
         ]"
       >
         <n-button v-if="canCreate" type="primary" @click="showCreate = true">{{ t('doc.create') }}</n-button>
-        <n-button v-if="canCreate" class="ml" @click="openCreateApi">{{ t('api.createTitle') }}</n-button>
+        <n-button v-if="canCreate" @click="openCreateApi">{{ t('api.createTitle') }}</n-button>
       </empty-hint>
     </div>
 
@@ -472,10 +472,6 @@ onMounted(() => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.ml {
-  margin-left: 8px;
 }
 
 /* 文档详情：宽屏铺满，左右各留 32px（与接口详情的 .req-body 一致）。 */
