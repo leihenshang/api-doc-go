@@ -225,7 +225,17 @@ projects** → pick a project → pick a mode → **Link**:
 
 - The database and uploads live under `data/` and `data/uploads/` (inside the container: `/app/data` and `/app/uploads`).
 - Built-in backups are SQLite-only: with `BACKUP_ENABLED=true`, a consistent `VACUUM INTO` snapshot is taken every
-  `BACKUP_INTERVAL_MIN` and `BACKUP_RETENTION` copies are kept. For PostgreSQL, schedule `pg_dump` yourself.
+  `BACKUP_INTERVAL_MIN` and `BACKUP_RETENTION` copies are kept (defaults: daily, 7 copies, mode 0600).
+  `docker compose` enables this by default (`BACKUP_DIR=/app/data/backups`).
+- **Backup / restore baseline (R8)**: RPO ≤ 24h (hourly when `BACKUP_INTERVAL_MIN=60`), RTO ≤ 30min. Keep a copy of
+  `data/backups/` off the machine; for PostgreSQL run a daily `pg_dump` (keep at least 7, ideally 30 days) and restore
+  with `pg_restore`. Rehearse a restore every quarter.
+- **SQLite restore**: stop the server first (`docker compose stop apidoc`), then run
+  `docker compose run --rm --entrypoint /app/apirestore apidoc -backup /app/data/backups/<file> -db /app/data/apidoc.db`
+  (or from source: `go run ./cmd/restore -backup <file> -db data/apidoc.db`). The tool checks the backup with
+  `PRAGMA quick_check`, snapshots the current database to `<db>.before-restore-<timestamp>`, removes stale
+  `-wal/-shm/-journal` sidecars and swaps the file atomically. Start the server again and verify before deleting the
+  previous snapshot.
 - **Databases and backups contain plaintext business data (the variable table may hold tokens). Never commit them and
   never paste them into issues.** `server/.gitignore` already covers `*.db`, `*.db-*`, `*.db.bak*`, `data/backups/` and
   friends.

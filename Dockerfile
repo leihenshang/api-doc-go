@@ -26,7 +26,8 @@ COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
 # CGO 关掉：sqlite 用纯 Go 实现，产物是静态二进制，运行镜像可以用 alpine 甚至 scratch
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/apiserver ./cmd/server
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/apiserver ./cmd/server \
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/apirestore ./cmd/restore
 
 # ---------- 3) 运行 ----------
 FROM alpine:3.20
@@ -35,6 +36,7 @@ RUN apk add --no-cache ca-certificates tzdata wget \
 WORKDIR /app
 
 COPY --from=server /out/apiserver /app/apiserver
+COPY --from=server /out/apirestore /app/apirestore
 COPY --from=web /src/web/dist /app/web
 RUN mkdir -p /app/data /app/uploads && chown -R app:app /app
 USER app

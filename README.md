@@ -207,7 +207,22 @@ bash scripts/check.sh
 
 - 数据库与上传文件在 `data/` 与 `data/uploads/`（容器里是 `/app/data`、`/app/uploads` 两个卷）。
 - 内置备份仅支持 SQLite：`BACKUP_ENABLED=true` 后按 `BACKUP_INTERVAL_MIN` 用 `VACUUM INTO` 做一致性快照，
-  保留 `BACKUP_RETENTION` 份；PostgreSQL 请用 `pg_dump` 自行排程。
+  保留 `BACKUP_RETENTION` 份（默认每天一次、保留 7 份，文件权限 0600）；
+  `docker compose` 默认开启（`BACKUP_ENABLED=true`、`BACKUP_DIR=/app/data/backups`）。
+- **备份与恢复基线（R8）**
+  - 目标：RPO ≤ 24 小时（可把 `BACKUP_INTERVAL_MIN` 调到 60 缩短到 1 小时）、RTO ≤ 30 分钟。
+  - 备份目录 `data/backups/` 必须落在持久卷，并定期复制到异机 / 对象存储（同机磁盘损坏时本机备份不可用）。
+  - PostgreSQL：每日 `pg_dump`（至少保留 7 份，建议 30 天并异机保存）；恢复用 `pg_restore` 导入空库后启动服务端。
+  - 每季度至少做一次恢复演练：从一份真实备份恢复、启动服务、登录并抽查项目 / 同步数据。
+- **SQLite 恢复步骤**（会覆盖当前库，先停服务）：
+  1. 停止服务：`docker compose stop apidoc`（二进制部署则停进程）。
+  2. 选备份：`ls data/backups/*-apidoc.db`（文件名带时间戳，按时间倒序取需要的那份）。
+  3. 执行恢复（任选一种）：
+     - 二进制部署：`go run ./cmd/restore -backup data/backups/<备份文件> -db data/apidoc.db`
+     - 容器部署：`docker compose run --rm --entrypoint /app/apirestore apidoc -backup /app/data/backups/<备份文件> -db /app/data/apidoc.db`
+  4. 恢复工具会先对备份执行 `PRAGMA quick_check`，校验通过后把当前库另存为
+     `<db>.before-restore-<时间>`，删掉旧的 `-wal/-shm/-journal` 旁路文件，再原子替换数据库（权限 0600）。
+  5. 启动服务：`docker compose up -d apidoc`，登录并抽查数据；确认无误后再手动清理旧库快照。
 - **数据库与备份含明文业务数据（变量表可能存令牌），不要提交进仓库、不要贴进 issue。**
   `server/.gitignore` 已忽略 `*.db`、`*.db-*`、`*.db.bak*`、`data/backups/` 等。
 

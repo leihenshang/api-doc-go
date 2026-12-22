@@ -13,6 +13,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:?请设置一个随机长串 JWT_SECRET}
       GIN_MODE: release
       TZ: Asia/Shanghai
+      # SQLite 定时备份（默认每天一次、保留 7 份），恢复见 README「数据与备份」
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_DIR: /app/data/backups
+      BACKUP_INTERVAL_MIN: ${BACKUP_INTERVAL_MIN:-1440}
+      BACKUP_RETENTION: ${BACKUP_RETENTION:-7}
     volumes:
       - apidoc-data:/app/data
       - apidoc-uploads:/app/uploads
