@@ -10,12 +10,13 @@ import EmptyHint from '@/components/EmptyHint.vue'
 import SectionTree from '@/components/SectionTree.vue'
 import TablePager from '@/components/TablePager.vue'
 import { useNumParam } from '@/composables/params'
+import { useSplitSidebar } from '@/composables/sidebar'
 import { useI18n } from 'vue-i18n'
 import { useUserNames } from '@/composables/userNames'
 import { useProjectStore } from '@/stores/project'
 import { ErrCode } from '@/types/api'
 import { fmtTime } from '@/utils/format'
-import { DocumentTextOutline, SearchOutline } from '@vicons/ionicons5'
+import { ChevronForwardOutline, DocumentTextOutline, SearchOutline } from '@vicons/ionicons5'
 import {
     NButton, NCard, NCheckbox, NEmpty, NForm, NFormItem, NIcon, NInput, NModal, NSelect, NSpin, NTable, useDialog,
     useMessage,
@@ -46,6 +47,15 @@ const groupTitle = computed(() => {
 })
 
 const treeRef = ref<InstanceType<typeof SectionTree> | null>(null)
+const splitEl = ref<HTMLElement | null>(null)
+const {
+  width: sidebarWidth,
+  collapsed: sidebarCollapsed,
+  dragging: resizing,
+  startResize,
+  resetWidth,
+  setCollapsed,
+} = useSplitSidebar()
 
 // ---- 回收站列表（?trash=1） ----
 /** 回收站行（文档 / 接口共用一个最小结构）。 */
@@ -278,12 +288,40 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="split">
+  <div ref="splitEl" class="split" :style="{ '--app-side-w': `${sidebarWidth}px` }">
     <!-- 回收站态覆盖整个内容区：隐藏左侧树 -->
-    <aside v-if="!trash" class="split-tree">
+    <aside v-if="!trash && !sidebarCollapsed" class="split-tree">
       <!-- 合并工作台：接口与文档共用一棵目录树（与客户端的单目录组织一致） -->
-      <section-tree ref="treeRef" :project-id="projectId" :type="1" section="all" />
+      <section-tree
+        ref="treeRef"
+        :project-id="projectId"
+        :type="1"
+        section="all"
+        collapsible
+        @collapse="setCollapsed(true)"
+      />
     </aside>
+    <div
+      v-if="!trash && !sidebarCollapsed"
+      class="split-resizer"
+      :class="{ 'is-active': resizing }"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('tree.resizeSidebar')"
+      :title="t('tree.resizeSidebar')"
+      @mousedown.prevent="startResize($event, splitEl)"
+      @dblclick="resetWidth"
+    />
+    <div v-else-if="!trash" class="split-tree split-tree--collapsed">
+      <button
+        class="tree-rail"
+        :title="t('tree.expandSidebar')"
+        :aria-label="t('tree.expandSidebar')"
+        @click="setCollapsed(false)"
+      >
+        <n-icon :component="ChevronForwardOutline" />
+      </button>
+    </div>
     <div class="split-main">
       <!-- B19：当前分组过滤（点左侧分组标题设置；清除后显示全部文档） -->
       <div v-if="!trash && groupId > 0" class="doc-filter" data-testid="docs.groupFilter">

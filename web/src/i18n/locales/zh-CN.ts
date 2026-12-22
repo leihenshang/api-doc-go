@@ -124,6 +124,8 @@ export default {
     expandAll: '全部展开',
     newDir: '新建目录',
     collapseSidebar: '收起左栏',
+    expandSidebar: '展开左栏',
+    resizeSidebar: '拖动调整左栏宽度（双击恢复默认）',
     searchApis: '搜索接口',
     searchDocs: '搜索文档',
     groupName: '分组名称',

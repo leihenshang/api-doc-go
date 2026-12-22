@@ -123,6 +123,8 @@ export default {
     expandAll: 'Expand all',
     newDir: 'New directory',
     collapseSidebar: 'Collapse sidebar',
+    expandSidebar: 'Expand sidebar',
+    resizeSidebar: 'Drag to resize sidebar (double-click to reset)',
     searchApis: 'Search APIs',
     searchDocs: 'Search docs',
     groupName: 'Group name',

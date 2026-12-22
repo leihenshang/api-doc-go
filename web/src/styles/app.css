@@ -129,6 +129,36 @@ body {
   background: #eceef1;
 }
 
+/* 左栏宽度拖拽手柄：覆盖在右分隔线上，hover/拖动时高亮 */
+.split-resizer {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 6px;
+  width: 6px;
+  margin-left: -6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.split-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 0 2px 0 auto;
+  width: 2px;
+  background: transparent;
+}
+
+.split-resizer:hover::after,
+.split-resizer.is-active::after {
+  background: var(--app-primary);
+}
+
+body.is-resizing,
+body.is-resizing * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+
 .split-main {
   flex: 1 1 auto;
   min-width: 0;
@@ -174,6 +204,16 @@ body {
     max-height: 240px;
     border-right: 0;
     border-bottom: 1px solid var(--app-border);
+  }
+  .split-resizer {
+    display: none;
+  }
+  .split-tree--collapsed {
+    flex: 0 0 auto;
+    width: auto;
+    max-height: 40px;
+    padding: 6px 8px;
+    justify-content: flex-start;
   }
 }
 
