@@ -40,6 +40,13 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
+	if cfg.DB.Driver == "sqlite" {
+		marker := job.ServerRunMarkerPath(cfg.DB.DSN)
+		if err := job.WriteServerRunMarker(marker); err != nil {
+			return fmt.Errorf("write server marker: %w", err)
+		}
+		defer os.Remove(marker)
+	}
 	sqlDB, err := db.DB()
 	if err != nil {
 		return fmt.Errorf("database pool: %w", err)

@@ -16,11 +16,12 @@ import (
 func main() {
 	backup := flag.String("backup", "", "备份文件路径（必填，SQLite 备份，如 data/backups/*-apidoc.db）")
 	db := flag.String("db", "data/apidoc.db", "当前 SQLite 数据库路径")
+	force := flag.Bool("force", false, "忽略 <db>.running 标记（确认服务端已停止或标记已过期时）")
 	flag.Parse()
 	if *backup == "" {
-		log.Fatalf("用法: restore -backup <备份文件> [-db data/apidoc.db]（请先停止服务端）")
+		log.Fatalf("用法: restore -backup <备份文件> [-db data/apidoc.db] [-force]（请先停止服务端）")
 	}
-	saved, err := job.RestoreSQLite(*db, *backup)
+	saved, err := job.RestoreSQLiteForce(*db, *backup, *force)
 	if err != nil {
 		log.Fatalf("restore failed: %v", err)
 	}

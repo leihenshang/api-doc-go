@@ -40,6 +40,11 @@ func StartBackup(ctx context.Context, db *gorm.DB, cfg *config.Config) (wait fun
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		// Take the first snapshot at startup: a process that restarts often
+		// (or is stopped before the first tick) would otherwise never back up.
+		if err := backupOnce(db, cfg); err != nil {
+			log.Printf("backup: startup: %v", err)
+		}
 		t := time.NewTicker(interval)
 		defer t.Stop()
 		for {

@@ -1,9 +1,11 @@
 package job
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"apidoc/internal/config"
 
@@ -138,5 +140,86 @@ func TestRestoreBackupMadeByJob(t *testing.T) {
 	var v string
 	if err := restored.Raw(`SELECT v FROM t WHERE id = 1`).Scan(&v).Error; err != nil || v != "old" {
 		t.Errorf("restored v = %q err=%v, want old", v, err)
+	}
+}
+
+// A running server's marker prevents an accidental restore over a live
+// database; force overrides it for a stale marker after stopping the server.
+func TestRestoreSQLiteRefusesRunningServerMarker(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "apidoc.db")
+	backupPath := filepath.Join(dir, "backup-apidoc.db")
+	db := openRestoreTestDB(t, dbPath)
+	if err := db.Exec(`CREATE TABLE t (id integer primary key, v text)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO t (id, v) VALUES (1, 'current')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`VACUUM INTO ?`, backupPath).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`UPDATE t SET v = 'changed' WHERE id = 1`).Error; err != nil {
+		t.Fatal(err)
+	}
+	closeDB(db)
+
+	marker := ServerRunMarkerPath(dbPath)
+	if err := WriteServerRunMarker(marker); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreSQLite(dbPath, backupPath); err == nil {
+		t.Fatal("restore should refuse while the server marker exists")
+	}
+	// Database must be untouched by the refused restore.
+	check := openRestoreTestDB(t, dbPath)
+	var v string
+	if err := check.Raw(`SELECT v FROM t WHERE id = 1`).Scan(&v).Error; err != nil || v != "changed" {
+		closeDB(check)
+		t.Fatalf("refused restore changed db: v=%q err=%v", v, err)
+	}
+	closeDB(check)
+
+	if _, err := RestoreSQLiteForce(dbPath, backupPath, true); err != nil {
+		t.Fatalf("forced restore: %v", err)
+	}
+	restored := openRestoreTestDB(t, dbPath)
+	defer closeDB(restored)
+	if err := restored.Raw(`SELECT v FROM t WHERE id = 1`).Scan(&v).Error; err != nil || v != "current" {
+		t.Fatalf("restored v = %q err=%v, want current", v, err)
+	}
+}
+
+// Backups start with the process instead of waiting a whole interval, so a
+// frequently restarted server still produces snapshots.
+func TestStartBackupWritesAtStartup(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &config.Config{}
+	cfg.DB.Driver = "sqlite"
+	cfg.DB.DSN = filepath.Join(dir, "apidoc.db")
+	cfg.Backup.Enabled = true
+	cfg.Backup.IntervalMinutes = 60
+	cfg.Backup.Dir = filepath.Join(dir, "backups")
+	cfg.Backup.Retention = 3
+	db := openRestoreTestDB(t, cfg.DB.DSN)
+	if err := db.Exec(`CREATE TABLE t (id integer primary key)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	wait := StartBackup(ctx, db, cfg)
+	deadline := time.Now().Add(3 * time.Second)
+	var names []string
+	for time.Now().Before(deadline) {
+		names, _ = backupNames(cfg.Backup.Dir)
+		if len(names) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	wait()
+	closeDB(db)
+	if len(names) == 0 {
+		t.Fatal("startup backup did not appear")
 	}
 }

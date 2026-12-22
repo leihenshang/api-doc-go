@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -24,6 +25,14 @@ import (
 //   - the restored file replaces the live file by rename and stale -wal/-shm/
 //     -journal sidecars are removed, because they belong to the old database.
 func RestoreSQLite(dbPath, backupPath string) (saved string, err error) {
+	return RestoreSQLiteForce(dbPath, backupPath, false)
+}
+
+// RestoreSQLiteForce is RestoreSQLite with an explicit override for the
+// server-running marker. Normal restores refuse while the server marker file
+// behaves as running; force is for a consciously stopped process or a stale
+// marker.
+func RestoreSQLiteForce(dbPath, backupPath string, force bool) (saved string, err error) {
 	if dbPath == "" {
 		return "", fmt.Errorf("restore: 数据库路径为空")
 	}
@@ -40,6 +49,11 @@ func RestoreSQLite(dbPath, backupPath string) (saved string, err error) {
 	}
 	if absDB == absBackup {
 		return "", fmt.Errorf("restore: 数据库与备份是同一个文件")
+	}
+	if !force {
+		if _, statErr := os.Stat(absDB + ".running"); statErr == nil {
+			return "", fmt.Errorf("restore: 检测到服务端正在运行（%s.running），请先停止服务；确认标记已过期可用 -force", absDB)
+		}
 	}
 	info, err := os.Stat(absBackup)
 	if err != nil {
@@ -138,6 +152,42 @@ func closeDB(db *gorm.DB) {
 	if sqlDB, err := db.DB(); err == nil && sqlDB != nil {
 		_ = sqlDB.Close()
 	}
+}
+
+// SQLiteDBPath extracts the file path from a SQLite DSN (plain path or
+// file:... URI), used for the server-running marker.
+func SQLiteDBPath(dsn string) string {
+	dsn = strings.TrimSpace(dsn)
+	if strings.HasPrefix(dsn, "file:") {
+		dsn = strings.TrimPrefix(dsn, "file:")
+		if i := strings.IndexByte(dsn, '?'); i >= 0 {
+			dsn = dsn[:i]
+		}
+	}
+	return dsn
+}
+
+// ServerRunMarkerPath returns <db>.running for a SQLite DSN.
+func ServerRunMarkerPath(dsn string) string {
+	p := SQLiteDBPath(dsn)
+	if p == "" || p == ":memory:" {
+		return ""
+	}
+	return p + ".running"
+}
+
+// WriteServerRunMarker records that the server owns the database; restore
+// refuses to overwrite while the marker exists.
+func WriteServerRunMarker(path string) error {
+	if path == "" {
+		return nil
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(path, []byte(fmt.Sprintf("%d %s\n", os.Getpid(), time.Now().Format(time.RFC3339))), 0o600)
 }
 
 func copyFileMode(src, dst string, mode os.FileMode) error {
