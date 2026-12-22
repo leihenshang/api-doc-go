@@ -59,3 +59,109 @@ func hasGlobalVar(items []SyncItem, name string) bool {
 	}
 	return false
 }
+
+// Admin can delete a global variable through sync; the tombstone is delivered
+// in both incremental changes and snapshot so other clients remove it, while a
+// non-admin project member is refused and client upserts of globals rejected.
+func TestSyncGlobalVariableDeleteTombstoneAndPermissions(t *testing.T) {
+	t.Parallel()
+	f := newVarFixture(t)
+	val := "global-value"
+	v, err := f.s.CreateVariable(f.ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
+		Scope: model.VarScopeGlobal, Name: "global_del", Value: &val,
+	})
+	if err != nil {
+		t.Fatalf("CreateVariable: %v", err)
+	}
+	_ = v
+	vars, err := f.s.repo.ListGlobalVariablesAll(f.ctx)
+	if err != nil || len(vars) == 0 {
+		t.Fatalf("list globals: %+v / %v", vars, err)
+	}
+	uid := vars[0].ExtUID
+
+	// A non-admin project member with full project permissions still cannot
+	// delete the shared global variable through sync.
+	bob, err := f.s.Register(f.ctx, dto.RegisterReq{Name: "globalbob", Pwd: "p123456", RePwd: "p123456"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.AddMember(f.ctx, f.admin.ID, f.admin.Type, dto.MemberAddReq{
+		ProjectID: f.proj.ID, UserID: bob.ID, Permission: model.PermAll,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deny, err := f.s.SyncPush(f.ctx, bob.ID, bob.Type, &SyncPushReq{
+		ProjectID: f.proj.ID,
+		Ops:       []SyncOpIn{{OpID: "bob-global-del", Op: model.SyncOpDelete, Type: model.SyncTypeVariable, UID: uid}},
+	})
+	if err != nil {
+		t.Fatalf("SyncPush bob: %v", err)
+	}
+	if len(deny.Results) != 1 || deny.Results[0].Status != SyncStatusRejected || deny.Results[0].Reason != "forbidden" {
+		t.Fatalf("non-admin global delete = %+v, want rejected forbidden", deny.Results)
+	}
+
+	// Client-side global upsert is rejected: globals stay server/admin owned.
+	up, err := f.s.SyncPush(f.ctx, f.admin.ID, f.admin.Type, &SyncPushReq{
+		ProjectID: f.proj.ID,
+		Ops: []SyncOpIn{{
+			OpID: "global-upsert-ro", Op: model.SyncOpUpsert, Type: model.SyncTypeVariable, UID: "new-global-uid",
+			Payload: mustJSON(t, SyncPayload{Scope: int(model.VarScopeGlobal), Name: "new_global", Value: "x"}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("SyncPush upsert: %v", err)
+	}
+	if up.Results[0].Status != SyncStatusRejected || up.Results[0].Reason != "global_readonly" {
+		t.Fatalf("global upsert = %+v, want rejected global_readonly", up.Results[0])
+	}
+
+	okResp, err := f.s.SyncPush(f.ctx, f.admin.ID, f.admin.Type, &SyncPushReq{
+		ProjectID: f.proj.ID,
+		Ops:       []SyncOpIn{{OpID: "admin-global-del", Op: model.SyncOpDelete, Type: model.SyncTypeVariable, UID: uid}},
+	})
+	if err != nil {
+		t.Fatalf("SyncPush admin delete: %v", err)
+	}
+	if okResp.Results[0].Status != SyncStatusOK {
+		t.Fatalf("admin global delete = %+v", okResp.Results[0])
+	}
+	row, err := f.s.repo.FindVariableByExtUID(f.ctx, f.proj.ID, uid)
+	if err != nil || row == nil || row.IsDeleted != model.IsDeletedYes {
+		t.Fatalf("global variable should be soft deleted: %+v err=%v", row, err)
+	}
+
+	ch, err := f.s.SyncChanges(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, 0, 200)
+	if err != nil {
+		t.Fatalf("SyncChanges: %v", err)
+	}
+	if !hasGlobalVarDelete(ch.Items, uid) {
+		t.Errorf("incremental changes missing global delete tombstone: %+v", ch.Items)
+	}
+	sn, err := f.s.SyncSnapshot(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, 0, 500)
+	if err != nil {
+		t.Fatalf("SyncSnapshot: %v", err)
+	}
+	if !hasGlobalVarDelete(sn.Items, uid) {
+		t.Errorf("snapshot missing global delete tombstone: %+v", sn.Items)
+	}
+}
+
+func hasGlobalVarDelete(items []SyncItem, uid string) bool {
+	for _, it := range items {
+		if it.Type == model.SyncTypeVariable && it.UID == uid && (it.Op == model.SyncOpDelete || it.Deleted) {
+			return true
+		}
+	}
+	return false
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

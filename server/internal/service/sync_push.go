@@ -54,7 +54,7 @@ func (s *Service) SyncPush(ctx context.Context, userID uint64, typ int8, req *Sy
 			})
 			continue
 		}
-		out = append(out, s.execOp(ctx, userID, req, op, writeDisabled))
+		out = append(out, s.execOp(ctx, userID, typ, req, op, writeDisabled))
 	}
 	// P2-5：批量写入已经提交，但游标读不出来时不能假装 cursor=0 ——
 	// 客户端会以为自己的游标最旧，下一轮从 0 全量重拉。宁可让本次响应失败，让它重试。
@@ -76,10 +76,10 @@ var errOpRollback = errors.New("sync: op rejected, rollback")
 //
 // 业务性拒绝（conflict / rejected / readonly）同样回滚：它们已经写了一半的实体必须撤销，
 // 只有 ok 与 conflict 需要留下幂等记录（conflict 的重复推送应稳定返回 conflict，而不是重算）。
-func (s *Service) execOp(ctx context.Context, userID uint64, req *SyncPushReq, op SyncOpIn, writeDisabled bool) SyncOpOut {
+func (s *Service) execOp(ctx context.Context, userID uint64, typ int8, req *SyncPushReq, op SyncOpIn, writeDisabled bool) SyncOpOut {
 	var res SyncOpOut
 	err := s.repo.Transaction(ctx, func(tx *repository.Repository) error {
-		res = s.applyOp(ctx, tx, userID, req, op, writeDisabled)
+		res = s.applyOp(ctx, tx, userID, typ, req, op, writeDisabled)
 		if res.Status != SyncStatusOK && res.Status != SyncStatusConflict {
 			return errOpRollback
 		}
@@ -100,7 +100,7 @@ func (s *Service) execOp(ctx context.Context, userID uint64, req *SyncPushReq, o
 }
 
 // applyOp 处理单条 push。
-func (s *Service) applyOp(ctx context.Context, r *repository.Repository, userID uint64, req *SyncPushReq, op SyncOpIn, writeDisabled bool) SyncOpOut {
+func (s *Service) applyOp(ctx context.Context, r *repository.Repository, userID uint64, typ int8, req *SyncPushReq, op SyncOpIn, writeDisabled bool) SyncOpOut {
 	if writeDisabled {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "readonly"}
 	}
@@ -129,7 +129,7 @@ func (s *Service) applyOp(ctx context.Context, r *repository.Repository, userID 
 	}
 
 	if op.Op == model.SyncOpDelete {
-		return s.applyDelete(ctx, r, userID, req, op)
+		return s.applyDelete(ctx, r, userID, typ, req, op)
 	}
 	return s.applyUpsert(ctx, r, userID, req, op)
 }

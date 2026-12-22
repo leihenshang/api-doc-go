@@ -301,9 +301,12 @@ func (r *Repository) FindVarEnvByExtUID(ctx context.Context, projectID uint64, e
 }
 
 // FindVariableByExtUID 按同步 uid 查变量（含软删行）。
+// 全局变量（scope=3, project_id=0）跨项目共享，按 uid 也能查到，供同步删除/冲突定位。
 func (r *Repository) FindVariableByExtUID(ctx context.Context, projectID uint64, extUID string) (*model.Variable, error) {
 	var e model.Variable
-	err := r.db.WithContext(ctx).Where("project_id = ? AND ext_uid = ?", projectID, extUID).First(&e).Error
+	err := r.db.WithContext(ctx).
+		Where("ext_uid = ? AND (project_id = ? OR (project_id = 0 AND scope = ?))", extUID, projectID, model.VarScopeGlobal).
+		First(&e).Error
 	if err == gorm.ErrRecordNotFound {
 		return nil, nil
 	}
@@ -311,6 +314,13 @@ func (r *Repository) FindVariableByExtUID(ctx context.Context, projectID uint64,
 		return nil, err
 	}
 	return &e, nil
+}
+
+// ListGlobalVariablesAll 列出全部全局变量（含软删行），供同步下发删除 tombstone。
+func (r *Repository) ListGlobalVariablesAll(ctx context.Context) ([]model.Variable, error) {
+	var out []model.Variable
+	err := r.db.WithContext(ctx).Where("scope = ?", model.VarScopeGlobal).Order("id").Find(&out).Error
+	return out, err
 }
 
 // ListVarEnvsAll 列出项目全部环境（含软删行），按 id 稳定排序。

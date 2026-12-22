@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 
 	"apidoc/internal/model"
-	"apidoc/internal/repository"
 
 	"fmt"
 	syncapi "github.com/leihenshang/api-doc-go-share/syncapi"
@@ -179,7 +178,9 @@ func (s *Service) projectDefaultsItem(ctx context.Context, projectID uint64) []S
 //
 // 每次全量附带（全局变量通常个位数，成本可忽略）；客户端按 uid 幂等覆盖，重复下发无副作用。
 func (s *Service) globalVarItems(ctx context.Context, reveal bool) []SyncItem {
-	vars, err := s.repo.ListVariables(ctx, repository.VariableFilter{Scope: model.VarScopeGlobal})
+	// 包含软删行：已删除的全局变量作为 delete tombstone 下发，客户端据此
+	// 从 globals.yml 中移除它；软删行由清理任务按保留期回收前一直幂等附带。
+	vars, err := s.repo.ListGlobalVariablesAll(ctx)
 	if err != nil || len(vars) == 0 {
 		return nil
 	}
@@ -187,6 +188,20 @@ func (s *Service) globalVarItems(ctx context.Context, reveal bool) []SyncItem {
 	for i := range vars {
 		v := vars[i]
 		if v.ExtUID == "" {
+			continue
+		}
+		if v.IsDeleted == model.IsDeletedYes {
+			p := s.varSyncPayload(ctx, &v, false)
+			p.Deleted = true
+			p.Value = ""
+			b, err := json.Marshal(p)
+			if err != nil {
+				continue
+			}
+			items = append(items, SyncItem{
+				Type: model.SyncTypeVariable, UID: v.ExtUID, Op: model.SyncOpDelete,
+				Deleted: true, ItemRev: v.LastChangeID, Payload: b,
+			})
 			continue
 		}
 		b, err := json.Marshal(s.varSyncPayload(ctx, &v, reveal))

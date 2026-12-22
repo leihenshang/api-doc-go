@@ -294,6 +294,11 @@ func (s *Service) upsertVariable(ctx context.Context, r *repository.Repository, 
 	if out, bad := lookupRejected(op, lerr); bad {
 		return out
 	}
+	// 全局变量（scope=3）是管理员维护的只读镜像：同步只支持删除，不支持客户端
+	// 新建或覆盖，避免项目成员借项目同步改动跨项目共享值。
+	if p.Scope == int(model.VarScopeGlobal) || (e != nil && e.Scope == model.VarScopeGlobal) {
+		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "global_readonly"}
+	}
 	if e == nil {
 		e = &model.Variable{ProjectID: req.ProjectID, Scope: model.VarScopeProject}
 	}
@@ -370,11 +375,21 @@ func (s *Service) upsertFieldMapping(ctx context.Context, r *repository.Reposito
 	return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: cid}
 }
 
-func (s *Service) applyDelete(ctx context.Context, r *repository.Repository, userID uint64, req *SyncPushReq, op SyncOpIn) SyncOpOut {
+func (s *Service) applyDelete(ctx context.Context, r *repository.Repository, userID uint64, typ int8, req *SyncPushReq, op SyncOpIn) SyncOpOut {
 	device := deviceNameOf(req)
 	e, ok := lookupSyncEntity(op.Type)
 	if !ok || e.remove == nil {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
+	}
+	// 全局变量跨项目共享，删除必须由管理员发起（与 Web 端 delete variable 一致）。
+	if op.Type == model.SyncTypeVariable {
+		v, verr := r.FindVariableByExtUID(ctx, req.ProjectID, op.UID)
+		if verr != nil {
+			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "lookup failed"}
+		}
+		if v != nil && v.Scope == model.VarScopeGlobal && !isAdmin(typ) {
+			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "forbidden"}
+		}
 	}
 	id, bad := e.remove(s, ctx, r, req.ProjectID, op.UID)
 	if bad != nil {
