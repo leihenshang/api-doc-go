@@ -2,13 +2,14 @@
 // 项目概况：基本信息 + 接口导入/导出 + 成员管理 + 操作日志（原独立页已合并至此）。
 import { listUsers } from '@/api/auth'
 import {
-    exportOpenApi, exportPostman, getProjectDefaults, importApiDocGo, importBruno, importOpenApi, importPostman, listApis, listDocs, listGroups,
+    exportOpenApi, exportPostman, getProjectDefaults, importApiDocGo, importBruno, importOpenApi, importPostman, listApis,
     setProjectDefaults,
     type ImportResult,
 } from '@/api/content'
 import { listLogs } from '@/api/misc'
 import { addMember, listMembers, quitProject, setLeader, setPermission, updateProject } from '@/api/project'
 import ContractDiffModal from '@/components/ContractDiffModal.vue'
+import ExportDocModal from '@/components/ExportDocModal.vue'
 import ShareLinksPanel from '@/components/ShareLinksPanel.vue'
 import TablePager from '@/components/TablePager.vue'
 import { useNumParam } from '@/composables/params'
@@ -17,8 +18,8 @@ import { useProjectStore } from '@/stores/project'
 import { useUserStore } from '@/stores/user'
 import { ErrCode } from '@/types/api'
 import type { MemberView, OpLog, User } from '@/types/entities'
-import { downloadText, projectToHtml, projectToMarkdown, safeName } from '@/utils/export-doc'
 import { fmtTime } from '@/utils/format'
+import { stampedName } from '@/utils/export-doc'
 import { EllipsisVerticalOutline } from '@vicons/ionicons5'
 import type { DropdownOption, UploadFileInfo } from 'naive-ui'
 import {
@@ -312,13 +313,12 @@ async function doExportPostman(): Promise<void> {
     downloadJSON(res.data, `postman-project-${projectId.value}.json`)
 }
 
-// ---- 导出（OpenAPI / Postman / Markdown / HTML 统一入口）----
+// ---- 导出（OpenAPI / Postman / 文档导出弹窗）----
 const exportOptions: DropdownOption[] = [
     { label: 'OpenAPI 3.0（.json）', key: 'openapi' },
     { label: 'Postman 集合（.json）', key: 'postman' },
     { type: 'divider', key: 'export-divider' },
-    { label: 'Markdown 文档（.md）', key: 'md' },
-    { label: 'HTML 文档（单文件）', key: 'html' },
+    { label: '导出文档（树形选择 / Markdown 包 / 单文件）', key: 'doc' },
 ]
 
 function doExportByKey(key: string): void {
@@ -330,36 +330,19 @@ function doExportByKey(key: string): void {
         void doExportPostman()
         return
     }
-    void doExportDoc(key)
+    // 文档导出：走 ExportDocModal（树形菜单勾选 + 全部导出 + 格式选择，默认 Markdown 目录包 .zip）
+    showExportDoc.value = true
 }
 
-/** 导出整项目文档（Markdown / 自包含 HTML）：含全部接口与项目文档，用于对外交付与归档。 */
-async function doExportDoc(kind: string): Promise<void> {
-    const [apiRes, allGroups, docRes] = await Promise.all([
-        listApis({ project_id: projectId.value, page_num: 1, page_size: 200 }),
-        listGroups(projectId.value, -1),
-        listDocs({ project_id: projectId.value, page_num: 1, page_size: 200 }),
-    ])
-    const apis = apiRes.code === ErrCode.Success && apiRes.data ? apiRes.data.items : []
-    const docs = docRes.code === ErrCode.Success && docRes.data ? docRes.data.items : []
-    const groups = allGroups.code === ErrCode.Success && allGroups.data ? allGroups.data : []
-    const info = project.current ?? { title: '项目', description: '', version: '', type: '' }
-    const base = safeName(project.title, `project-${projectId.value}`)
-    if (kind === 'md') {
-        downloadText(`${base}.md`, projectToMarkdown(info, groups, apis, docs), 'text/markdown')
-        message.success(`已导出 Markdown（${apis.length} 个接口 / ${docs.length} 篇文档）`)
-        return
-    }
-    downloadText(`${base}.html`, projectToHtml(info, groups, apis, docs), 'text/html')
-    message.success(`已导出 HTML（${apis.length} 个接口 / ${docs.length} 篇文档）`)
-}
+/** 文档导出弹窗（树形选择范围 / 格式：Markdown 目录包 zip、md、html）。 */
+const showExportDoc = ref(false)
 
-/** 触发浏览器下载（JSON）。 */
+/** 触发浏览器下载（JSON；文件名自动追加 `-YYYYMMDDHHmmss` 时间戳）。 */
 function downloadJSON(data: unknown, filename: string): void {
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = filename
+    a.download = stampedName(filename)
     a.click()
     URL.revokeObjectURL(url)
 }
@@ -592,6 +575,7 @@ onMounted(() => {
         </n-modal>
 
         <contract-diff-modal v-model:show="showContract" :project-id="projectId" />
+        <export-doc-modal v-model:show="showExportDoc" :project-id="projectId" />
 
         <n-modal v-model:show="showImport" preset="card" title="导入接口" style="width: 560px">
             <n-form label-placement="left" label-width="88">

@@ -404,12 +404,26 @@ export function apiToStandaloneHtml(api: ApiExportInput, groups: Group[] = []): 
   )
 }
 
-/** 触发浏览器下载。 */
+/** 导出文件名时间戳：YYYYMMDDHHmmss（本地时间），如 20260102151314。 */
+export function exportStamp(d: Date = new Date()): string {
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+}
+
+/** 文件名追加时间戳后缀：`name.ext` → `name-20260102151314.ext`。 */
+export function stampedName(filename: string, d: Date = new Date()): string {
+  const i = filename.lastIndexOf('.')
+  const stamp = exportStamp(d)
+  if (i <= 0) return `${filename}-${stamp}`
+  return `${filename.slice(0, i)}-${stamp}${filename.slice(i)}`
+}
+
+/** 触发浏览器下载（文件名自动追加 `-YYYYMMDDHHmmss` 时间戳）。 */
 export function downloadText(filename: string, content: string, mime: string): void {
   const url = URL.createObjectURL(new Blob([content], { type: `${mime};charset=utf-8` }))
   const a = document.createElement('a')
   a.href = url
-  a.download = filename
+  a.download = stampedName(filename)
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -418,4 +432,16 @@ export function downloadText(filename: string, content: string, mime: string): v
 export function safeName(text: string, fallback: string): string {
   const s = (text || '').trim().replace(/[\\/:*?"<>|\s]+/g, '-')
   return s || fallback
+}
+
+/** 触发浏览器下载二进制（ZIP 等；文件名自动追加 `-YYYYMMDDHHmmss` 时间戳）。 */
+export function downloadBytes(filename: string, bytes: Uint8Array, mime: string): void {
+  const buf = new ArrayBuffer(bytes.byteLength)
+  new Uint8Array(buf).set(bytes)
+  const url = URL.createObjectURL(new Blob([buf], { type: mime }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = stampedName(filename)
+  a.click()
+  URL.revokeObjectURL(url)
 }

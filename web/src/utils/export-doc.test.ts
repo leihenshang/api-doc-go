@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Group } from '@/types/entities'
-import { apiHeaders, apiParams, apiToMarkdown, groupPath, safeName } from '@/utils/export-doc'
+import { apiHeaders, apiParams, apiToMarkdown, exportStamp, groupPath, safeName, stampedName } from '@/utils/export-doc'
 
 const api = {
   id: 1,
@@ -90,5 +90,24 @@ describe('safeName', () => {
 
   it('全空时用兜底名', () => {
     expect(safeName('   ', 'fallback')).toBe('fallback')
+  })
+})
+
+describe('导出文件名时间戳', () => {
+  const d = new Date(2026, 0, 2, 15, 13, 14)
+
+  it('exportStamp 输出 YYYYMMDDHHmmss（本地时间，补零）', () => {
+    expect(exportStamp(d)).toBe('20260102151314')
+    expect(exportStamp(new Date(2026, 11, 31, 0, 0, 5))).toBe('20261231000005')
+  })
+
+  it('stampedName 在扩展名前插入 -时间戳', () => {
+    expect(stampedName('项目.zip', d)).toBe('项目-20260102151314.zip')
+    expect(stampedName('GET-列表.md', d)).toBe('GET-列表-20260102151314.md')
+    expect(stampedName('openapi-project-1.json', d)).toBe('openapi-project-1-20260102151314.json')
+  })
+
+  it('没有扩展名时直接追加', () => {
+    expect(stampedName('export', d)).toBe('export-20260102151314')
   })
 })
