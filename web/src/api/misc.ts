@@ -1,27 +1,7 @@
-// Bug / 消息 / 通知 / 日志 / 文件 接口。
+// 消息 / 通知 / 日志 / 同步活动 / 文件接口。
 import type { ApiResponse } from '@/types/api';
-import type { Bug, BugAssign, Notification, OpLog, Page, SyncActivityItem } from '@/types/entities';
-import http, { del, get, post, put } from './http';
-
-// ---- Bug ----
-export function createBug(payload: { project_id: number; title: string; content: string; level?: number; comment?: string }): Promise<ApiResponse<Bug>> {
-    return post<Bug>('/bug', payload)
-}
-export function listBugs(params: { project_id: number; status?: number; page_num?: number; page_size?: number }): Promise<ApiResponse<Page<Bug>>> {
-    return get<Page<Bug>>('/bug', params)
-}
-export function getBug(id: number): Promise<ApiResponse<Bug>> {
-    return get<Bug>('/bug/detail', { id })
-}
-export function updateBug(payload: { id: number; title?: string; content?: string; status?: number; level?: number; comment?: string; is_top?: number }): Promise<ApiResponse<Bug>> {
-    return put<Bug>('/bug', payload)
-}
-export function deleteBug(id: number): Promise<ApiResponse<null>> {
-    return del<null>('/bug', { id })
-}
-export function assignBug(payload: { bug_id: number; to_user_id: number; comment?: string }): Promise<ApiResponse<null>> {
-    return post<null>('/bug/assign', payload)
-}
+import type { Notification, OpLog, Page, SyncActivityItem } from '@/types/entities';
+import http, { get, post } from './http';
 
 // ---- 文件上传 ----
 export function uploadImg(file: File): Promise<ApiResponse<{ id: number; url: string }>> {
@@ -49,9 +29,4 @@ export function listLogs(params: { project_id: number; object_id?: number; type?
 // ---- 同步活动 ----
 export function listSyncActivity(params: { project_id: number; limit?: number }): Promise<ApiResponse<SyncActivityItem[]>> {
     return get<SyncActivityItem[]>('/sync/activity', params)
-}
-
-// ---- Bug 指派记录 ----
-export function listBugAssign(bugId: number): Promise<ApiResponse<BugAssign[]>> {
-    return get<BugAssign[]>('/bug/assign', { bug_id: bugId })
 }

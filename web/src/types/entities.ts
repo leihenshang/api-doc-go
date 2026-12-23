@@ -190,26 +190,6 @@ export interface ShareView {
   allow_export: number
 }
 
-export interface Bug extends BaseEntity {
-  project_id: number
-  to_user_id: number
-  title: string
-  content: string
-  comment: string
-  status: number
-  level: number
-  /** 置顶（1 置顶 / 0 普通），列表按置顶优先排序。 */
-  is_top: number
-}
-
-export interface BugAssign extends BaseEntity {
-  bug_id: number
-  from_user_id: number
-  to_user_id: number
-  comment: string
-  status: number
-}
-
 export interface FieldMapping extends BaseEntity {
   project_id: number
   field: string

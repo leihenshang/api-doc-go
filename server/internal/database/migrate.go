@@ -95,8 +95,6 @@ func entities() []any {
 		&model.Api{},
 		&model.ApiReturnSample{},
 		&model.Doc{},
-		&model.Bug{},
-		&model.BugAssign{},
 		&model.FieldMapping{},
 		&model.VariableEnv{},
 		&model.Variable{},

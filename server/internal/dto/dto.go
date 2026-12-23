@@ -310,36 +310,6 @@ type ShareLinkUpdateReq struct {
 	AllowExport int8   `json:"allow_export"`
 }
 
-// ---- Bug ----
-
-// BugCreateReq 创建 Bug。
-type BugCreateReq struct {
-	ProjectID uint64 `json:"project_id" binding:"required"`
-	Title     string `json:"title" binding:"required"`
-	Content   string `json:"content" binding:"required"`
-	Level     int8   `json:"level"`
-	Comment   string `json:"comment"`
-}
-
-// BugUpdateReq 更新 Bug。
-type BugUpdateReq struct {
-	ID      uint64 `json:"id" binding:"required"`
-	Title   string `json:"title"`
-	Content string `json:"content"`
-	Level   int8   `json:"level"`
-	Status  int8   `json:"status"`
-	Comment string `json:"comment"`
-	// IsTop 为空表示不改动置顶状态（0 取消置顶 / 1 置顶）。
-	IsTop *int8 `json:"is_top"`
-}
-
-// BugAssignReq 指派 Bug。
-type BugAssignReq struct {
-	BugID    uint64 `json:"bug_id" binding:"required"`
-	ToUserID uint64 `json:"to_user_id" binding:"required"`
-	Comment  string `json:"comment"`
-}
-
 // ---- 字段映射 ----
 
 // FieldMappingReq 字段映射创建/更新。

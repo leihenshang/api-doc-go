@@ -4,138 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"log"
 	"math/big"
 	"time"
 
 	"apidoc/internal/dto"
 	"apidoc/internal/model"
 	"apidoc/internal/pkg/page"
-	"apidoc/internal/repository"
 )
-
-// ---- Bug ----
-
-// CreateBug 新建缺陷。
-func (s *Service) CreateBug(ctx context.Context, userID uint64, typ int8, req dto.BugCreateReq) (*model.Bug, error) {
-	if err := s.ensureProjectPermission(ctx, userID, typ, req.ProjectID, model.PermCreate); err != nil {
-		return nil, err
-	}
-	b := &model.Bug{ProjectID: req.ProjectID, Title: req.Title, Content: req.Content, Level: req.Level, Comment: req.Comment, Status: model.BugStatusPending}
-	if err := s.repo.CreateBug(ctx, b); err != nil {
-		return nil, err
-	}
-	return b, nil
-}
-
-// UpdateBug 更新缺陷。
-func (s *Service) UpdateBug(ctx context.Context, userID uint64, typ int8, req dto.BugUpdateReq) (*model.Bug, error) {
-	b, err := s.repo.GetBug(ctx, req.ID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.ensureProjectPermission(ctx, userID, typ, b.ProjectID, model.PermUpdate); err != nil {
-		return nil, err
-	}
-	if req.Title != "" {
-		b.Title = req.Title
-	}
-	if req.Content != "" {
-		b.Content = req.Content
-	}
-	if req.Level > 0 {
-		b.Level = req.Level
-	}
-	if req.Status > 0 {
-		b.Status = req.Status
-	}
-	b.Comment = req.Comment
-	if req.IsTop != nil {
-		b.IsTop = *req.IsTop
-	}
-	if err := s.repo.UpdateBug(ctx, b); err != nil {
-		return nil, err
-	}
-	return b, nil
-}
-
-// AssignBug 指派缺陷处理人并记录流转。
-func (s *Service) AssignBug(ctx context.Context, userID uint64, typ int8, req dto.BugAssignReq) error {
-	b, err := s.repo.GetBug(ctx, req.BugID)
-	if err != nil {
-		return err
-	}
-	if err := s.ensureProjectPermission(ctx, userID, typ, b.ProjectID, model.PermUpdate); err != nil {
-		return err
-	}
-	// 审核 H-16：改指派人 + 写流转记录必须同生共死，避免「指派人改了但没记录」。
-	err = s.repo.Transaction(ctx, func(tx *repository.Repository) error {
-		b.ToUserID = req.ToUserID
-		if err := tx.UpdateBug(ctx, b); err != nil {
-			return err
-		}
-		return tx.CreateBugAssign(ctx, &model.BugAssign{
-			BugID: b.ID, FromUserID: userID, ToUserID: req.ToUserID, Comment: req.Comment, Status: model.BugStatusPending,
-		})
-	})
-	if err != nil {
-		return err
-	}
-	// 通知是旁路：失败只记日志，不能让已成功的指派变成失败（重试会重复插流转记录）。
-	if err := s.Notify(ctx, req.ToUserID, "Bug 待处理", fmt.Sprintf("你被指派处理缺陷：%s", b.Title)); err != nil {
-		log.Printf("assign bug %d: notify user %d: %v", b.ID, req.ToUserID, err)
-	}
-	return nil
-}
-
-// GetBug 缺陷详情。
-func (s *Service) GetBug(ctx context.Context, userID uint64, typ int8, id uint64) (*model.Bug, error) {
-	b, err := s.repo.GetBug(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.ensureProjectPermission(ctx, userID, typ, b.ProjectID, model.PermQuery); err != nil {
-		return nil, err
-	}
-	return b, nil
-}
-
-// ListBugs 分页查询缺陷。
-func (s *Service) ListBugs(ctx context.Context, userID uint64, typ int8, projectID uint64, status int8, q page.Query) (page.Result[model.Bug], error) {
-	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermQuery); err != nil {
-		return page.Result[model.Bug]{}, err
-	}
-	q.Normalize()
-	items, total, err := s.repo.ListBugs(ctx, projectID, status, q)
-	if err != nil {
-		return page.Result[model.Bug]{}, err
-	}
-	return page.NewResult(items, total, q), nil
-}
-
-// ListBugAssign 指派记录。
-func (s *Service) ListBugAssign(ctx context.Context, userID uint64, typ int8, bugID uint64) ([]model.BugAssign, error) {
-	b, err := s.repo.GetBug(ctx, bugID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.ensureProjectPermission(ctx, userID, typ, b.ProjectID, model.PermQuery); err != nil {
-		return nil, err
-	}
-	return s.repo.ListBugAssign(ctx, bugID)
-}
-
-// DeleteBug 删除缺陷。
-func (s *Service) DeleteBug(ctx context.Context, userID uint64, typ int8, id uint64) error {
-	b, err := s.repo.GetBug(ctx, id)
-	if err != nil {
-		return err
-	}
-	if err := s.ensureProjectPermission(ctx, userID, typ, b.ProjectID, model.PermDelete); err != nil {
-		return err
-	}
-	return s.repo.DeleteBug(ctx, id)
-}
 
 // ---- 消息 / 验证码 ----
 

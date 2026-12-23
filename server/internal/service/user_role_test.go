@@ -118,7 +118,7 @@ func TestListUsersScrubsPrivateFields(t *testing.T) {
 			t.Errorf("普通用户不应看到他人隐私字段: %+v", u)
 		}
 		if u.Name == "" {
-			t.Error("名字仍需返回（备忘清单/作者名回显依赖它）")
+			t.Error("名字仍需返回（作者名回显依赖它）")
 		}
 	}
 

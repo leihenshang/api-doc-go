@@ -1,10 +1,9 @@
 // 顶部横向 tab：把原左侧菜单改造成「API-DOC-GO」下方的一排 tab。
-// 项目内 tab = 概况/API接口/项目文档/字段映射/变量/备忘清单，右侧另有「回收站」。
+// 项目内 tab = 项目概况/文档/字段映射/变量/同步活动，右侧另有「回收站」。
 // 分组与回收站经路由 query（group / trash）表达，列表页据此取数；分组树在页面内左侧展示。
 import { useUserStore } from '@/stores/user'
 import {
   BookOutline,
-  BugOutline,
   CodeSlashOutline,
   GitCompareOutline,
   HomeOutline,
@@ -32,7 +31,6 @@ const API_TABS: TabDef[] = [
   { key: 'projectFields', labelKey: 'nav.fields', icon: GitCompareOutline },
   { key: 'projectVariables', labelKey: 'nav.variables', icon: CodeSlashOutline },
   { key: 'projectSyncActivity', labelKey: 'nav.syncActivity', icon: SyncOutline },
-  { key: 'projectBugs', labelKey: 'nav.bugs', icon: BugOutline },
 ]
 
 /**

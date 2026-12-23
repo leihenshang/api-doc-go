@@ -84,7 +84,7 @@ func idQuery(c *gin.Context, name string) uint64 {
 	return v
 }
 
-// idOrFallback 解析业务主键：优先查询参数 name（如 project_id、bug_id），
+// idOrFallback 解析业务主键：优先查询参数 name（如 project_id、api_id），
 // 缺失时回落到通用 id，兼容不同客户端写法。契约以 doc/api_docs 为准。
 func idOrFallback(c *gin.Context, name string) uint64 {
 	if id := idQuery(c, name); id > 0 {

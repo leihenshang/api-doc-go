@@ -94,7 +94,7 @@ func (s *Service) LoadPrincipal(ctx context.Context, userID uint64) (int8, error
 }
 
 // ListUsers 分页查询用户（含超级管理员）。
-// 所有登录用户可读——备忘清单指派、成员选择、作者名回显都需要把 user_id 映射成名字；
+// 所有登录用户可读——成员选择、作者名回显都需要把 user_id 映射成名字；
 // 但邮箱 / 手机号 / 最近登录信息属个人信息，只对管理员可见，否则任意普通账号都能拉走整张用户表。
 func (s *Service) ListUsers(ctx context.Context, operator model.UserInfo, q page.Query, keyword string) (page.Result[model.UserInfo], error) {
 	return s.listUsers(ctx, operator, q, keyword, false)

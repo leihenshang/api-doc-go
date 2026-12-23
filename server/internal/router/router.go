@@ -228,17 +228,6 @@ func registerRoutes(g *gin.RouterGroup, h *handler.Handler, entitySeg string) {
 		v.GET("/resolve", h.ResolveVariables)
 		v.GET("/summary", h.SummarizeVariables)
 	}
-	// Bug
-	{
-		b := g.Group("/bug")
-		b.POST("", h.CreateBug)
-		b.GET("", h.ListBugs)
-		b.GET("/detail", h.GetBug)
-		b.PUT("", h.UpdateBug)
-		b.DELETE("", h.DeleteBug)
-		b.POST("/assign", h.AssignBug)
-		b.GET("/assign", h.ListBugAssign)
-	}
 	// 全局搜索（跨项目：接口 / 文档 / 项目）
 	g.GET("/search", h.Search)
 	// 分享链接（创建/列表/失效/切换导出开关；免登录读取见下方公共路由）

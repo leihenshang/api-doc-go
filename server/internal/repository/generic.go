@@ -8,7 +8,7 @@ import (
 
 // 通用 CRUD 助手，减少各实体仓储样板。
 // 删除语义：api / doc / group 走软删除（is_deleted=1，进回收站，可 restore / purge）；
-// 其余实体（bug / 字段映射 / 属性 / 分享 / 变量 / 响应示例）维持物理删除，不在回收站范围。
+// 其余实体（字段映射 / 分享 / 变量 / 响应示例）维持物理删除，不在回收站范围。
 // 读路径用 getActive（排除已删除），回收站与还原路径用 gmGet / *ByIDsAny（含已删除）。
 
 // gmCreate 新建记录。
@@ -46,7 +46,7 @@ func gmUpdateSort[T any](ctx context.Context, db *gorm.DB, id, parentID uint64, 
 		Updates(map[string]any{parentCol: parentID, "priority": priority}).Error
 }
 
-// gmHardDelete 物理删除。仅用于不在回收站范围内的实体（bug / 字段映射 / 属性 / 分享 / 变量 / 响应示例）。
+// gmHardDelete 物理删除。仅用于不在回收站范围内的实体（字段映射 / 分享 / 变量 / 响应示例）。
 func gmHardDelete[T any](ctx context.Context, db *gorm.DB, id uint64) error {
 	return db.WithContext(ctx).Delete(new(T), id).Error
 }

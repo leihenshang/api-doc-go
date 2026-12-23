@@ -282,45 +282,6 @@ func (r *Repository) IncrDocLike(ctx context.Context, id uint64) error {
 	return r.db.WithContext(ctx).Model(&model.Doc{}).Where("id = ?", id).UpdateColumn("like_count", gorm.Expr("like_count + 1")).Error
 }
 
-// ================= Bug =================
-
-func (r *Repository) CreateBug(ctx context.Context, v *model.Bug) error {
-	return gmCreate(ctx, r.db, v)
-}
-func (r *Repository) GetBug(ctx context.Context, id uint64) (*model.Bug, error) {
-	return gmGet[model.Bug](ctx, r.db, id)
-}
-func (r *Repository) UpdateBug(ctx context.Context, v *model.Bug) error { return gmSave(ctx, r.db, v) }
-func (r *Repository) DeleteBug(ctx context.Context, id uint64) error {
-	return gmHardDelete[model.Bug](ctx, r.db, id)
-}
-
-// ListBugs 分页查询 Bug。
-func (r *Repository) ListBugs(ctx context.Context, projectID uint64, status int8, q page.Query) ([]model.Bug, int64, error) {
-	db := r.active(ctx).Where("project_id = ?", projectID)
-	if status > 0 {
-		db = db.Where("status = ?", status)
-	}
-	total, err := gmCount[model.Bug](db)
-	if err != nil {
-		return nil, 0, err
-	}
-	var items []model.Bug
-	err = db.Order("is_top DESC, id DESC").Limit(q.PageSize).Offset(q.Offset()).Find(&items).Error
-	return items, total, err
-}
-
-func (r *Repository) CreateBugAssign(ctx context.Context, v *model.BugAssign) error {
-	return gmCreate(ctx, r.db, v)
-}
-
-// ListBugAssign 返回某 Bug 的指派记录。
-func (r *Repository) ListBugAssign(ctx context.Context, bugID uint64) ([]model.BugAssign, error) {
-	var items []model.BugAssign
-	err := r.active(ctx).Where("bug_id = ?", bugID).Order("id ASC").Find(&items).Error
-	return items, err
-}
-
 // ================= 字段映射 =================
 
 func (r *Repository) CreateFieldMapping(ctx context.Context, v *model.FieldMapping) error {

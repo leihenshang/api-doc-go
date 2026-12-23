@@ -545,7 +545,6 @@ export default {
     fields: '字段映射',
     variables: '变量',
     syncActivity: '同步活动',
-    bugs: '备忘清单',
     trash: '回收站',
   },
   user: {

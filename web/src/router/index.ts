@@ -57,12 +57,6 @@ const routes: RouteRecordRaw[] = [
                 meta: { title: '字段映射', requiresAuth: true },
             },
             {
-                path: 'projects/:projectId/bugs',
-                name: 'projectBugs',
-                component: () => import('@/views/project/BugView.vue'),
-                meta: { title: '备忘清单', requiresAuth: true },
-            },
-            {
                 path: 'projects/:projectId/variables',
                 name: 'projectVariables',
                 component: () => import('@/views/project/VariableView.vue'),

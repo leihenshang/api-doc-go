@@ -544,7 +544,6 @@ export default {
     fields: 'Field Mapping',
     variables: 'Variables',
     syncActivity: 'Sync Activity',
-    bugs: 'Memos',
     trash: 'Trash',
   },
   user: {

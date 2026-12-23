@@ -96,10 +96,6 @@ func TestAuditC2ReadEndpointsRequirePermission(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateDoc: %v", err)
 	}
-	bug, err := f.s.CreateBug(ctx, f.admin.ID, f.admin.Type, dto.BugCreateReq{ProjectID: f.proj.ID, Title: "b", Content: "c"})
-	if err != nil {
-		t.Fatalf("CreateBug: %v", err)
-	}
 	outsider := &model.UserInfo{Name: "c2-outsider", Pwd: "x", Type: model.UserTypeNormal, State: model.UserStateNormal}
 	if err := f.s.repo.CreateUser(ctx, outsider); err != nil {
 		t.Fatalf("CreateUser: %v", err)
@@ -116,12 +112,6 @@ func TestAuditC2ReadEndpointsRequirePermission(t *testing.T) {
 		{"GetProject", func() error { _, e := f.s.GetProject(ctx, o, ot, f.proj.ID); return e }},
 		{"ListMembers", func() error { _, e := f.s.ListMembers(ctx, o, ot, f.proj.ID); return e }},
 		{"ListApiSamples", func() error { _, e := f.s.ListApiSamples(ctx, o, ot, api.ID); return e }},
-		{"ListBugs", func() error {
-			_, e := f.s.ListBugs(ctx, o, ot, f.proj.ID, 0, page.Query{PageNum: 1, PageSize: 10})
-			return e
-		}},
-		{"GetBug", func() error { _, e := f.s.GetBug(ctx, o, ot, bug.ID); return e }},
-		{"ListBugAssign", func() error { _, e := f.s.ListBugAssign(ctx, o, ot, bug.ID); return e }},
 		{"ListLogs", func() error {
 			_, e := f.s.ListLogs(ctx, o, ot, f.proj.ID, 0, 0, page.Query{PageNum: 1, PageSize: 10})
 			return e

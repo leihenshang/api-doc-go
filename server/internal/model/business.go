@@ -31,43 +31,6 @@ type Doc struct {
 // TableName 指定表名。
 func (Doc) TableName() string { return "doc" }
 
-// Bug 状态与等级枚举。
-const (
-	BugStatusPending  int8 = 1
-	BugStatusResolved int8 = 2
-	BugStatusIgnore   int8 = 3
-)
-
-// Bug 对应缺陷表 bug。
-type Bug struct {
-	BaseModel
-	ProjectID uint64 `gorm:"column:project_id;not null;index" json:"project_id"`
-	ToUserID  uint64 `gorm:"column:to_user_id;not null;default:0" json:"to_user_id"`
-	Title     string `gorm:"column:title;size:100;not null" json:"title"`
-	Content   string `gorm:"column:content;type:text;not null" json:"content"`
-	Comment   string `gorm:"column:comment;size:1000" json:"comment"`
-	Status    int8   `gorm:"column:status;not null;default:1" json:"status"`
-	Level     int8   `gorm:"column:level;not null;default:1" json:"level"`
-	// IsTop 备忘置顶（1 置顶 / 0 普通），列表按 is_top 优先排序。
-	IsTop int8 `gorm:"column:is_top;not null;default:0" json:"is_top"`
-}
-
-// TableName 指定表名。
-func (Bug) TableName() string { return "bug" }
-
-// BugAssign 对应缺陷指派记录表 bug_assign。
-type BugAssign struct {
-	BaseModel
-	BugID      uint64 `gorm:"column:bug_id;not null;index" json:"bug_id"`
-	FromUserID uint64 `gorm:"column:from_user_id;not null;default:0" json:"from_user_id"`
-	ToUserID   uint64 `gorm:"column:to_user_id;not null;default:0" json:"to_user_id"`
-	Comment    string `gorm:"column:comment;size:1000" json:"comment"`
-	Status     int8   `gorm:"column:status;not null;default:1" json:"status"`
-}
-
-// TableName 指定表名。
-func (BugAssign) TableName() string { return "bug_assign" }
-
 // FieldMapping 对应字段映射表 field_mapping。
 type FieldMapping struct {
 	BaseModel

@@ -11,7 +11,7 @@
 
 覆盖：健康检查/能力协商、认证与 PAT、项目与成员权限、分组、接口 CRUD 与回收站、
 示例、导入导出与代码片段、文档、变量与环境、字段映射、搜索、分享、Mock、同步、
-历史与回滚、契约校验、代理、上传与静态取回、Bug、公共属性、操作日志。
+历史与回滚、契约校验、代理、上传与静态取回、操作日志。
 """
 import json
 import os
@@ -493,29 +493,7 @@ def t_upload(token, pid):
         expect("上传", "路径穿越被拒", code != 200, str(code))
 
 
-def t_bug_property(token, pid):
-    out = api("POST", "/api/bug", {"project_id": pid, "title": "示例缺陷", "content": "复现步骤", "level": 2}, token)
-    bid = out["data"]["id"] if ok(out) else 0
-    expect("缺陷", "创建 Bug", bid > 0, str(out)[:200])
-    out = api("GET", f"/api/bug?project_id={pid}", token=token)
-    expect("缺陷", "Bug 列表", ok(out) and len(out["data"]["items"] if isinstance(out["data"], dict) else rows(out.get("data"))) >= 1, str(out)[:200])
-    if bid:
-        out = api("PUT", "/api/bug", {"id": bid, "status": 2, "title": "示例缺陷改"}, token)
-        expect("缺陷", "更新 Bug", ok(out), str(out)[:160])
-        out = api("GET", f"/api/bug/assign?bug_id={bid}", token=token)
-        expect("缺陷", "指派人列表可读", ok(out), str(out)[:160])
-        out = api("POST", "/api/bug/assign", {"bug_id": bid, "to_user_id": 1, "comment": "指派给超管"}, token)
-        expect("缺陷", "指派 Bug", ok(out), str(out)[:160])
-        out = api("DELETE", f"/api/bug?id={bid}&project_id={pid}", token=token)
-        expect("缺陷", "删除 Bug", ok(out), str(out)[:160])
-
-    out = api("POST", "/api/property", {"tag": "e2e", "tag_name": "端到端", "description": "公共属性"}, token)
-    expect("属性", "保存公共属性", ok(out), str(out)[:160])
-    out = api("GET", "/api/property", token=token)
-    expect("属性", "属性列表含新建", ok(out), str(out)[:200])
-    out = api("DELETE", f"/api/property?tag=e2e", token=token)
-    expect("属性", "删除公共属性", ok(out), str(out)[:160])
-
+def t_logs(token, pid):
     out = api("GET", f"/api/operation-log?project_id={pid}", token=token)
     expect("日志", "操作日志有记录", ok(out) and out["data"], str(out)[:200])
 
@@ -537,7 +515,7 @@ def main():
     t_revision_contract(token, pid)
     t_proxy(token, pid)
     t_upload(token, pid)
-    t_bug_property(token, pid)
+    t_logs(token, pid)
 
     total = len(results)
     failed = [r for r in results if not r[2]]
