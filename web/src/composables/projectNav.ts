@@ -8,7 +8,7 @@ import {
   CodeSlashOutline,
   GitCompareOutline,
   HomeOutline,
-  OptionsOutline,
+  KeyOutline,
   PeopleOutline,
   SyncOutline
 } from '@vicons/ionicons5'
@@ -21,8 +21,8 @@ import { useRoute, useRouter } from 'vue-router'
 /** 横向 tab 项：key 为路由名（回收站用保留字 'trash'），label 为按当前语言解析后的文案。 */
 export type TabItem = { key: string; label: string; icon: Component }
 
-/** 页签定义：存 labelKey 而非文案，切语言时由 tabs 重新解析；adminOnly 仅管理员可见。 */
-type TabDef = { key: string; labelKey: string; icon: Component; adminOnly?: boolean }
+/** 页签定义：存 labelKey 而非文案，切语言时由 tabs 重新解析；adminOnly 仅管理员可见，superOnly 仅超管可见。 */
+type TabDef = { key: string; labelKey: string; icon: Component; adminOnly?: boolean; superOnly?: boolean }
 
 // 接口与文档合并为一个「文档」工作台（左侧一棵树同时承载两者），tab 只留一项。
 // 旧路由 projectApis 仍保留为 redirect，深链接（?api=<id>）不会失效。
@@ -36,12 +36,12 @@ const API_TABS: TabDef[] = [
 ]
 
 /**
- * 全局页签（非项目内）：只列用户管理与公共属性（均仅管理员可见）。
+ * 全局页签（非项目内）：用户管理（管理员可见）与权限管理（仅根管理员/超管可见）。
  * 「项目列表」不再作为文字页签：它由顶栏横向菜单最前的项目管理图标入口承担。
  */
 const GLOBAL_TABS: TabDef[] = [
   { key: 'users', labelKey: 'nav.users', icon: PeopleOutline, adminOnly: true },
-  { key: 'properties', labelKey: 'nav.properties', icon: OptionsOutline, adminOnly: true },
+  { key: 'permissions', labelKey: 'nav.permissions', icon: KeyOutline, superOnly: true },
 ]
 
 export function useProjectNav() {
@@ -72,7 +72,11 @@ export function useProjectNav() {
   const apiTabs = computed<TabItem[]>(() => resolve(API_TABS))
 
   const globalTabs = computed<TabItem[]>(() =>
-    resolve(GLOBAL_TABS.filter((d) => !d.adminOnly || user.isAdmin)),
+    resolve(
+      GLOBAL_TABS.filter(
+        (d) => (!d.adminOnly || user.isAdmin) && (!d.superOnly || user.isSuperuser),
+      ),
+    ),
   )
 
   const tabs = computed<TabItem[]>(() =>

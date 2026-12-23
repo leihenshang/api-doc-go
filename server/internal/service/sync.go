@@ -70,13 +70,8 @@ func (s *Service) SyncState(ctx context.Context, userID uint64, typ int8, projec
 	if err != nil {
 		return nil, err
 	}
-	// 全局变量的最新变更 id：客户端据此判断「项目没变、但全局变量变了」也要拉一次增量。
-	// 读失败不阻断状态查询（回落 0 = 客户端只在项目游标前进时拉取，退化为旧行为）。
-	gc, gerr := s.repo.LatestGlobalChangeID(ctx)
-	if gerr != nil {
-		gc = 0
-	}
-	return &SyncStateResp{Cursor: cur, OldestAvailable: old, GlobalCursor: gc}, nil
+	// 全局变量已移除：不再下发 global_cursor（字段保留 omitempty，旧客户端收到 0 不前进，行为安全）。
+	return &SyncStateResp{Cursor: cur, OldestAvailable: old}, nil
 }
 
 // clampChangeLimit 增量拉取的 limit 收敛（审核 H-2）：与 repository 的上界保持一致（1000）。
@@ -103,6 +98,8 @@ func clampSnapshotLimit(limit int) int {
 // cursors (`since` / `global_since`): the same cursor fields plus how many
 // change rows are actually pending. It is an additive extension: older clients
 // never send the query and keep reading SyncStateResp.
+//
+// GlobalCursor / PendingGlobalCount 保留仅为兼容旧客户端的字段（全局变量已移除，恒为 0）。
 type SyncStateCounts struct {
 	Cursor             int64 `json:"cursor"`
 	OldestAvailable    int64 `json:"oldest_available"`
@@ -114,7 +111,7 @@ type SyncStateCounts struct {
 // SyncStateSince 探测游标并统计客户端游标之后真正待拉取的变更条数。
 // 条数按 change_log 行数而非游标差值计算：change_log.id 跨项目全局递增，
 // 游标差会把别的项目的流水也算进来。
-func (s *Service) SyncStateSince(ctx context.Context, userID uint64, typ int8, projectID uint64, since, globalSince int64) (*SyncStateCounts, error) {
+func (s *Service) SyncStateSince(ctx context.Context, userID uint64, typ int8, projectID uint64, since, _ int64) (*SyncStateCounts, error) {
 	state, err := s.SyncState(ctx, userID, typ, projectID)
 	if err != nil {
 		return nil, err
@@ -122,23 +119,15 @@ func (s *Service) SyncStateSince(ctx context.Context, userID uint64, typ int8, p
 	if since < 0 {
 		since = 0
 	}
-	if globalSince < 0 {
-		globalSince = 0
-	}
 	pc, err := s.repo.CountChangesBetween(ctx, projectID, since, state.Cursor)
-	if err != nil {
-		return nil, err
-	}
-	gc, err := s.repo.CountChangesBetween(ctx, 0, globalSince, state.GlobalCursor)
 	if err != nil {
 		return nil, err
 	}
 	return &SyncStateCounts{
 		Cursor:             state.Cursor,
 		OldestAvailable:    state.OldestAvailable,
-		GlobalCursor:       state.GlobalCursor,
 		PendingCount:       pc,
-		PendingGlobalCount: gc,
+		PendingGlobalCount: 0,
 	}, nil
 }
 
@@ -171,10 +160,7 @@ func (s *Service) SyncChanges(ctx context.Context, userID uint64, typ int8, proj
 	}
 	reveal := s.canRevealValues(ctx, userID, typ, projectID)
 	items := s.changeItems(ctx, projectID, logs, reveal)
-	// R2：全局变量（scope=3）不属于任何项目，不在项目变更流里 —— 每次增量额外全量附带，
-	// 否则客户端解析 {{var}} 拿不到管理员配的全局变量，同一请求两端结果会不同。
-	items = append(items, s.globalVarItems(ctx, reveal)...)
-	// U6：集合级公共参数（项目级单例）同样不是「变更流里的一条」：它没有 uid，
+	// U6：集合级公共参数（项目级单例）不是「变更流里的一条」：它没有 uid，
 	// 改一次不会产生 api/doc 那条流水，所以每轮附带当前值。
 	items = append(items, s.projectDefaultsItem(ctx, projectID)...)
 	s.auditSyncSecretReveal(ctx, userID, projectID, items)
@@ -211,52 +197,6 @@ func (s *Service) projectDefaultsItem(ctx context.Context, projectID uint64) []S
 		Type: model.SyncTypeDefaults, UID: fmt.Sprintf("project-%d", projectID),
 		Op: model.SyncOpUpsert, Payload: b,
 	}}
-}
-
-// globalVarItems 全局变量条目（scope=3，project_id=0）。
-//
-// 为什么单独附带：全局变量不属于任何项目，既不在项目变更流（change_log 按项目过滤）里，
-// 也不在项目快照的按项目取数里。不同步的话，客户端解析 {{var}} 拿不到全局变量 ——
-// 同一请求在 Web 与客户端会跑出不同结果，这是最容易被忽略的一类「两端不一致」。
-//
-// 每次全量附带（全局变量通常个位数，成本可忽略）；客户端按 uid 幂等覆盖，重复下发无副作用。
-func (s *Service) globalVarItems(ctx context.Context, reveal bool) []SyncItem {
-	// 包含软删行：已删除的全局变量作为 delete tombstone 下发，客户端据此
-	// 从 globals.yml 中移除它；软删行由清理任务按保留期回收前一直幂等附带。
-	vars, err := s.repo.ListGlobalVariablesAll(ctx)
-	if err != nil || len(vars) == 0 {
-		return nil
-	}
-	items := make([]SyncItem, 0, len(vars))
-	for i := range vars {
-		v := vars[i]
-		if v.ExtUID == "" {
-			continue
-		}
-		if v.IsDeleted == model.IsDeletedYes {
-			p := s.varSyncPayload(ctx, &v, false)
-			p.Deleted = true
-			p.Value = ""
-			b, err := json.Marshal(p)
-			if err != nil {
-				continue
-			}
-			items = append(items, SyncItem{
-				Type: model.SyncTypeVariable, UID: v.ExtUID, Op: model.SyncOpDelete,
-				Deleted: true, ItemRev: v.LastChangeID, Payload: b,
-			})
-			continue
-		}
-		b, err := json.Marshal(s.varSyncPayload(ctx, &v, reveal))
-		if err != nil {
-			continue
-		}
-		items = append(items, SyncItem{
-			Type: model.SyncTypeVariable, UID: v.ExtUID, Op: model.SyncOpUpsert,
-			ItemRev: v.LastChangeID, Payload: b,
-		})
-	}
-	return items
 }
 
 // changeItems 把变更流水转成同步条目；秘密变量按调用方权限决定是否下发明文（H-11）。
@@ -328,10 +268,10 @@ func (s *Service) SyncSnapshot(ctx context.Context, userID uint64, typ int8, pro
 	if err != nil {
 		return nil, err
 	}
-	// R2：全局变量同样附带（客户端首次全量拉取时就能拿到，不必等下一轮增量）。
+	// U6：集合级公共参数（项目级单例）同样不是「变更流里的一条」：它没有 uid，
+	// 改一次不会产生 api/doc 那种流水，所以附带当前值。
 	// 注意：附加行不计入分页序列，HasMore 必须按「真实行数」算，否则会提前结束分页、漏拉数据。
-	extra := s.globalVarItems(ctx, reveal)
-	extra = append(extra, s.projectDefaultsItem(ctx, projectID)...)
+	extra := s.projectDefaultsItem(ctx, projectID)
 	rows = append(rows, extra...)
 	s.auditSyncSecretReveal(ctx, userID, projectID, rows)
 

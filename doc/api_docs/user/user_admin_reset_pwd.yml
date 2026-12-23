@@ -1,0 +1,40 @@
+info:
+  name: 根管理员_重置口令
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{host}}/api/user/admin/reset-pwd"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 根管理员重置指定用户口令（不校验原密码）。
+
+  ## 请求 URI
+  - `/api/user/admin/reset-pwd`
+
+  ## 请求方式
+  - POST
+
+  ## 鉴权
+  - 仅超级管理员（type=3），否则 403。
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |user_id|是|uint|目标用户 id|
+  |pwd|是|string|新口令|
+
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": null }`
+  - 错误码：200 / 22 / 14 / 34 / 403

@@ -52,6 +52,10 @@ export const useUserStore = defineStore('user', {
             const t = state.userInfo?.type ?? 0
             return t === 2 || t === 3
         },
+        /** 根管理员（超级管理员，type=3）：用户角色与集合权限管理仅其可用。 */
+        isSuperuser(state): boolean {
+            return state.userInfo?.type === 3
+        },
     },
     actions: {
         /** 保存登录用户并写入本地存储。 */

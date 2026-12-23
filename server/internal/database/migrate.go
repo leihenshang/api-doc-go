@@ -101,7 +101,6 @@ func entities() []any {
 		&model.VariableEnv{},
 		&model.Variable{},
 		&model.ShareLink{},
-		&model.Property{},
 		&model.Message{},
 		&model.Notification{},
 		&model.FileRecord{},

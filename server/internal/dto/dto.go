@@ -41,6 +41,29 @@ type UpdatePwdReq struct {
 	RePwd  string `json:"re_pwd" binding:"required"`
 }
 
+// AdminUserCreateReq 根管理员新建用户（直接设初始口令，无需注册）。
+type AdminUserCreateReq struct {
+	Name     string `json:"name" binding:"required"`
+	Pwd      string `json:"pwd" binding:"required"`
+	NickName string `json:"nick_name"`
+	Email    string `json:"email"`
+	Type     int8   `json:"type"`
+}
+
+// AdminUserResetPwdReq 根管理员重置指定用户口令（其余字段不变）。
+type AdminUserResetPwdReq struct {
+	UserID uint64 `json:"user_id" binding:"required"`
+	Pwd    string `json:"pwd" binding:"required"`
+}
+
+// AdminUserProjectPermReq 根管理员为某用户在某项目设置集合权限位（覆盖式）。
+type AdminUserProjectPermReq struct {
+	UserID     uint64 `json:"user_id" binding:"required"`
+	ProjectID  uint64 `json:"project_id" binding:"required"`
+	Permission int8   `json:"permission" binding:"required"`
+	IsLeader   int8   `json:"is_leader"`
+}
+
 // CheckRepeatReq 查重入参。
 type CheckRepeatReq struct {
 	Keyword string `form:"keyword" binding:"required"`
@@ -372,15 +395,7 @@ type VariableSummaryQuery struct {
 	ApiIDs    string `form:"api_ids" binding:"required"`
 }
 
-// ---- 属性 / 消息 / 通知 ----
-
-// PropertyReq 公共属性。
-type PropertyReq struct {
-	ID          uint64 `json:"id"`
-	Tag         string `json:"tag" binding:"required"`
-	TagName     string `json:"tag_name" binding:"required"`
-	Description string `json:"description"`
-}
+// ---- 消息 / 通知 ----
 
 // MessageSendReq 验证码发送。
 type MessageSendReq struct {

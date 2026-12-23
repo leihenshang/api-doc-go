@@ -170,7 +170,7 @@ func (s *Service) applyOp(ctx context.Context, r *repository.Repository, userID 
 	}
 
 	if op.Op == model.SyncOpDelete {
-		return s.applyDelete(ctx, r, userID, typ, req, op)
+		return s.applyDelete(ctx, r, userID, req, op)
 	}
 	return s.applyUpsert(ctx, r, userID, req, op)
 }

@@ -10,7 +10,6 @@ import (
 
 	"apidoc/internal/dto"
 	"apidoc/internal/model"
-	"apidoc/internal/pkg/errcode"
 	"apidoc/internal/pkg/page"
 	"apidoc/internal/repository"
 )
@@ -136,39 +135,6 @@ func (s *Service) DeleteBug(ctx context.Context, userID uint64, typ int8, id uin
 		return err
 	}
 	return s.repo.DeleteBug(ctx, id)
-}
-
-// ---- 公共属性（管理员） ----
-
-// ListProperties 列出公共属性。
-func (s *Service) ListProperties(ctx context.Context) ([]model.Property, error) {
-	return s.repo.ListProperties(ctx)
-}
-
-// SaveProperty 新建或更新属性（仅管理员）。
-func (s *Service) SaveProperty(ctx context.Context, typ int8, req dto.PropertyReq) (*model.Property, error) {
-	if !isAdmin(typ) {
-		return nil, newBiz(errcode.CodeForbidden, "仅管理员可维护公共属性")
-	}
-	p := &model.Property{ID: req.ID, Tag: req.Tag, TagName: req.TagName, Description: req.Description}
-	if req.ID == 0 {
-		if err := s.repo.CreateProperty(ctx, p); err != nil {
-			return nil, err
-		}
-		return p, nil
-	}
-	if err := s.repo.UpdateProperty(ctx, p); err != nil {
-		return nil, err
-	}
-	return p, nil
-}
-
-// DeleteProperty 删除属性（仅管理员）。
-func (s *Service) DeleteProperty(ctx context.Context, typ int8, id uint64) error {
-	if !isAdmin(typ) {
-		return newBiz(errcode.CodeForbidden, "仅管理员可维护公共属性")
-	}
-	return s.repo.DeleteProperty(ctx, id)
 }
 
 // ---- 消息 / 验证码 ----

@@ -137,18 +137,6 @@ func (r *Repository) LatestChangeID(ctx context.Context, projectID uint64) (int6
 	return id, err
 }
 
-// LatestGlobalChangeID 全局变量（project_id=0）的最新变更 id。
-//
-// 全局变量不属于任何项目，不推进项目游标；但客户端要靠它判断「项目没变、全局变量变了」，
-// 否则管理员改了全局变量，客户端要等项目产生其它变更才会更新（两端取值不一致）。
-func (r *Repository) LatestGlobalChangeID(ctx context.Context) (int64, error) {
-	var id int64
-	err := r.db.WithContext(ctx).Model(&model.ChangeLog{}).
-		Where("project_id = 0").
-		Select("COALESCE(MAX(id), 0)").Scan(&id).Error
-	return id, err
-}
-
 // CountChangesBetween 统计 (after, upTo] 区间内的变更流水条数（项目游标只增不减，
 // 用上界对齐同一次 State 返回的 cursor，避免与并发写入抢跑）。
 func (r *Repository) CountChangesBetween(ctx context.Context, projectID uint64, after, upTo int64) (int, error) {
@@ -372,12 +360,11 @@ func (r *Repository) FindVarEnvByExtUID(ctx context.Context, projectID uint64, e
 	return &e, nil
 }
 
-// FindVariableByExtUID 按同步 uid 查变量（含软删行）。
-// 全局变量（scope=3, project_id=0）跨项目共享，按 uid 也能查到，供同步删除/冲突定位。
+// FindVariableByExtUID 按同步 uid 查变量（含软删行），限定在所属项目内。
 func (r *Repository) FindVariableByExtUID(ctx context.Context, projectID uint64, extUID string) (*model.Variable, error) {
 	var e model.Variable
 	err := r.db.WithContext(ctx).
-		Where("ext_uid = ? AND (project_id = ? OR (project_id = 0 AND scope = ?))", extUID, projectID, model.VarScopeGlobal).
+		Where("ext_uid = ? AND project_id = ?", extUID, projectID).
 		First(&e).Error
 	if err == gorm.ErrRecordNotFound {
 		return nil, nil
@@ -386,13 +373,6 @@ func (r *Repository) FindVariableByExtUID(ctx context.Context, projectID uint64,
 		return nil, err
 	}
 	return &e, nil
-}
-
-// ListGlobalVariablesAll 列出全部全局变量（含软删行），供同步下发删除 tombstone。
-func (r *Repository) ListGlobalVariablesAll(ctx context.Context) ([]model.Variable, error) {
-	var out []model.Variable
-	err := r.db.WithContext(ctx).Where("scope = ?", model.VarScopeGlobal).Order("id").Find(&out).Error
-	return out, err
 }
 
 // ListVarEnvsAll 列出项目全部环境（含软删行），按 id 稳定排序。

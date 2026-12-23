@@ -365,23 +365,6 @@ func (r *Repository) FindFieldMappingByExtUID(ctx context.Context, projectID uin
 	return &v, nil
 }
 
-// ================= 公共属性 =================
-
-func (r *Repository) ListProperties(ctx context.Context) ([]model.Property, error) {
-	var items []model.Property
-	err := r.db.WithContext(ctx).Order("id ASC").Find(&items).Error
-	return items, err
-}
-func (r *Repository) CreateProperty(ctx context.Context, v *model.Property) error {
-	return r.db.WithContext(ctx).Create(v).Error
-}
-func (r *Repository) UpdateProperty(ctx context.Context, v *model.Property) error {
-	return r.db.WithContext(ctx).Save(v).Error
-}
-func (r *Repository) DeleteProperty(ctx context.Context, id uint64) error {
-	return r.db.WithContext(ctx).Delete(&model.Property{}, id).Error
-}
-
 // ================= 消息 / 验证码 =================
 
 func (r *Repository) CreateMessage(ctx context.Context, v *model.Message) error {

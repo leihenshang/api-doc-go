@@ -31,7 +31,7 @@ export function me(): Promise<ApiResponse<User>> {
     return get<User>('/user/me')
 }
 
-export function listUsers(params: { keyword?: string; page_num?: number; page_size?: number }): Promise<ApiResponse<Page<User>>> {
+export function listUsers(params: { keyword?: string; page_num?: number; page_size?: number; manage?: number }): Promise<ApiResponse<Page<User>>> {
     return get<Page<User>>('/user/list', params)
 }
 
@@ -64,4 +64,47 @@ export function revealToken(id: number): Promise<ApiResponse<{ token: string }>>
 /** 删除指定 PAT（物理删除，不可恢复；客户端将无法再用它同步）。 */
 export function deleteToken(id: number): Promise<ApiResponse<null>> {
     return del<null>('/user/token', { id })
+}
+
+// ---- 根管理员：用户管理与集合权限管理（仅超管可用） ----
+
+/** 直接创建用户（不走注册，口令由根管理员设定）。 */
+export function adminCreateUser(payload: {
+    name: string
+    pwd: string
+    nick_name?: string
+    email?: string
+    type?: number
+}): Promise<ApiResponse<User>> {
+    return post<User>('/user/admin/create', payload)
+}
+
+/** 重置指定用户口令。 */
+export function adminResetUserPwd(userId: number, pwd: string): Promise<ApiResponse<null>> {
+    return post<null>('/user/admin/reset-pwd', { user_id: userId, pwd })
+}
+
+/** 删除用户（软删，不可自删）。 */
+export function adminDeleteUser(userId: number): Promise<ApiResponse<null>> {
+    return del<null>('/user/admin', { id: userId })
+}
+
+/** 全站用户 × 项目权限矩阵。 */
+export function adminPermissionOverview(): Promise<ApiResponse<import('@/types/entities').PermissionOverview>> {
+    return get<import('@/types/entities').PermissionOverview>('/user/admin/permissions')
+}
+
+/** 某用户的全部项目权限清单。 */
+export function adminUserProjectPerms(userId: number): Promise<ApiResponse<import('@/types/entities').UserProjectPerm[]>> {
+    return get<import('@/types/entities').UserProjectPerm[]>('/user/admin/perms', { id: userId })
+}
+
+/** 设置某用户在某项目的集合权限（permission=0 表示移除成员）。 */
+export function adminSetUserProjectPerm(payload: {
+    user_id: number
+    project_id: number
+    permission: number
+    is_leader?: number
+}): Promise<ApiResponse<null>> {
+    return post<null>('/user/admin/perm', payload)
 }

@@ -51,12 +51,22 @@ func (h *Handler) Me(c *gin.Context) {
 }
 
 // ListUsers 处理 GET /api/user/list。
+// manage=1 为「用户管理」名录（排除超级管理员）；缺省为通用名录（含超管，供 id→名称回显）。
 func (h *Handler) ListUsers(c *gin.Context) {
 	var q page.Query
 	_ = c.ShouldBindQuery(&q)
 	p := principal(c)
 	operator := model.UserInfo{BaseModel: model.BaseModel{ID: p.UserID}, Type: p.Type}
-	items, err := h.svc.ListUsers(c.Request.Context(), operator, q, c.Query("keyword"))
+	keyword := c.Query("keyword")
+	var (
+		items page.Result[model.UserInfo]
+		err   error
+	)
+	if c.Query("manage") == "1" {
+		items, err = h.svc.ListManageUsers(c.Request.Context(), operator, q, keyword)
+	} else {
+		items, err = h.svc.ListUsers(c.Request.Context(), operator, q, keyword)
+	}
 	if err != nil {
 		fail(c, err)
 		return

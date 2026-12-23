@@ -1,160 +1,61 @@
 package service
 
-// R2：全局变量（scope=3，跨项目）必须随同步下发到客户端。
-// 不下发的话，客户端解析 {{var}} 拿不到管理员配的全局变量 ——
-// 同一请求在 Web 与客户端会跑出不同结果。
+// 应用级「全局变量」（scope=3）已移除：
+//   - Web 端创建 scope=3 变量返回参数错误；
+//   - 客户端同步推送 scope=3 变量被拒绝（invalid）；
+//   - 同步状态不再推进 global_cursor（兼容字段恒为 0）。
+//
+// 另保留「删除接口级联删除响应示例」的同步回归。
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"apidoc/internal/dto"
 	"apidoc/internal/model"
 )
 
-func TestSyncGlobalVariablesAreDelivered(t *testing.T) {
+func TestGlobalVariableScopeRemoved(t *testing.T) {
 	t.Parallel()
 	f := newVarFixture(t)
 	ctx := f.ctx
 
 	val := "https://api.example.com"
-	if _, err := f.s.CreateVariable(ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
-		Scope: model.VarScopeGlobal, Name: "global_host", Value: &val,
-	}); err != nil {
-		t.Fatalf("CreateVariable 全局变量: %v", err)
-	}
-
-	// ① 增量响应必须附带全局变量。
-	ch, err := f.s.SyncChanges(ctx, f.admin.ID, f.admin.Type, f.proj.ID, 0, 200)
-	if err != nil {
-		t.Fatalf("SyncChanges: %v", err)
-	}
-	if !hasGlobalVar(ch.Items, "global_host") {
-		t.Fatalf("增量响应未附带全局变量: %+v", ch.Items)
-	}
-
-	// ② 全量快照同样要附带（首次拉取即可拿到，不必等下一轮增量）。
-	sn, err := f.s.SyncSnapshot(ctx, f.admin.ID, f.admin.Type, f.proj.ID, 0, 500)
-	if err != nil {
-		t.Fatalf("SyncSnapshot: %v", err)
-	}
-	if !hasGlobalVar(sn.Items, "global_host") {
-		t.Fatalf("全量快照未附带全局变量: %+v", sn.Items)
-	}
-}
-
-// hasGlobalVar 判断条目里是否有指定名字的全局变量（载荷 scope=3）。
-func hasGlobalVar(items []SyncItem, name string) bool {
-	for _, it := range items {
-		if it.Type != model.SyncTypeVariable || len(it.Payload) == 0 {
-			continue
-		}
-		var p SyncPayload
-		if err := json.Unmarshal(it.Payload, &p); err != nil {
-			continue
-		}
-		if p.Scope == int(model.VarScopeGlobal) && p.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
-// Admin can delete a global variable through sync; the tombstone is delivered
-// in both incremental changes and snapshot so other clients remove it, while a
-// non-admin project member is refused and client upserts of globals rejected.
-func TestSyncGlobalVariableDeleteTombstoneAndPermissions(t *testing.T) {
-	t.Parallel()
-	f := newVarFixture(t)
-	val := "global-value"
-	v, err := f.s.CreateVariable(f.ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
-		Scope: model.VarScopeGlobal, Name: "global_del", Value: &val,
+	_, err := f.s.CreateVariable(ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
+		Scope: 3, Name: "global_host", Value: &val,
 	})
-	if err != nil {
-		t.Fatalf("CreateVariable: %v", err)
+	if err == nil {
+		t.Fatal("scope=3（全局变量）应被拒绝")
 	}
-	_ = v
-	vars, err := f.s.repo.ListGlobalVariablesAll(f.ctx)
-	if err != nil || len(vars) == 0 {
-		t.Fatalf("list globals: %+v / %v", vars, err)
-	}
-	uid := vars[0].ExtUID
-
-	// A non-admin project member with full project permissions still cannot
-	// delete the shared global variable through sync.
-	bob, err := f.s.Register(f.ctx, dto.RegisterReq{Name: "globalbob", Pwd: "p123456", RePwd: "p123456"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.AddMember(f.ctx, f.admin.ID, f.admin.Type, dto.MemberAddReq{
-		ProjectID: f.proj.ID, UserID: bob.ID, Permission: model.PermAll,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	deny, err := f.s.SyncPush(f.ctx, bob.ID, bob.Type, &SyncPushReq{
-		ProjectID: f.proj.ID,
-		Ops:       []SyncOpIn{{OpID: "bob-global-del", Op: model.SyncOpDelete, Type: model.SyncTypeVariable, UID: uid}},
-	})
-	if err != nil {
-		t.Fatalf("SyncPush bob: %v", err)
-	}
-	if len(deny.Results) != 1 || deny.Results[0].Status != SyncStatusRejected || deny.Results[0].Reason != "forbidden" {
-		t.Fatalf("non-admin global delete = %+v, want rejected forbidden", deny.Results)
+	var be *BizError
+	if !errors.As(err, &be) || be.Msg != "变量作用域不合法" {
+		t.Fatalf("期望参数错误「变量作用域不合法」，got %v", err)
 	}
 
-	// Client-side global upsert is rejected: globals stay server/admin owned.
-	up, err := f.s.SyncPush(f.ctx, f.admin.ID, f.admin.Type, &SyncPushReq{
+	// 客户端同步推送 scope=3 的变量 → rejected/invalid。
+	up, err := f.s.SyncPush(ctx, f.admin.ID, f.admin.Type, &SyncPushReq{
 		ProjectID: f.proj.ID,
 		Ops: []SyncOpIn{{
-			OpID: "global-upsert-ro", Op: model.SyncOpUpsert, Type: model.SyncTypeVariable, UID: "new-global-uid",
-			Payload: mustJSON(t, SyncPayload{Scope: int(model.VarScopeGlobal), Name: "new_global", Value: "x"}),
+			OpID: "global-upsert", Op: model.SyncOpUpsert, Type: model.SyncTypeVariable, UID: "global-uid",
+			Payload: mustJSON(t, SyncPayload{Scope: 3, Name: "new_global", Value: "x"}),
 		}},
 	})
 	if err != nil {
-		t.Fatalf("SyncPush upsert: %v", err)
+		t.Fatalf("SyncPush: %v", err)
 	}
-	if up.Results[0].Status != SyncStatusRejected || up.Results[0].Reason != "global_readonly" {
-		t.Fatalf("global upsert = %+v, want rejected global_readonly", up.Results[0])
-	}
-
-	okResp, err := f.s.SyncPush(f.ctx, f.admin.ID, f.admin.Type, &SyncPushReq{
-		ProjectID: f.proj.ID,
-		Ops:       []SyncOpIn{{OpID: "admin-global-del", Op: model.SyncOpDelete, Type: model.SyncTypeVariable, UID: uid}},
-	})
-	if err != nil {
-		t.Fatalf("SyncPush admin delete: %v", err)
-	}
-	if okResp.Results[0].Status != SyncStatusOK {
-		t.Fatalf("admin global delete = %+v", okResp.Results[0])
-	}
-	row, err := f.s.repo.FindVariableByExtUID(f.ctx, f.proj.ID, uid)
-	if err != nil || row == nil || row.IsDeleted != model.IsDeletedYes {
-		t.Fatalf("global variable should be soft deleted: %+v err=%v", row, err)
+	if up.Results[0].Status != SyncStatusRejected || up.Results[0].Reason != "invalid" {
+		t.Fatalf("scope=3 推送应 rejected/invalid，got %+v", up.Results[0])
 	}
 
-	ch, err := f.s.SyncChanges(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, 0, 200)
+	// 同步状态不再带回全局游标。
+	st, err := f.s.SyncState(ctx, f.admin.ID, f.admin.Type, f.proj.ID)
 	if err != nil {
-		t.Fatalf("SyncChanges: %v", err)
+		t.Fatalf("SyncState: %v", err)
 	}
-	if !hasGlobalVarDelete(ch.Items, uid) {
-		t.Errorf("incremental changes missing global delete tombstone: %+v", ch.Items)
+	if st.GlobalCursor != 0 {
+		t.Fatalf("GlobalCursor 应恒为 0（全局变量已移除），got %d", st.GlobalCursor)
 	}
-	sn, err := f.s.SyncSnapshot(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, 0, 500)
-	if err != nil {
-		t.Fatalf("SyncSnapshot: %v", err)
-	}
-	if !hasGlobalVarDelete(sn.Items, uid) {
-		t.Errorf("snapshot missing global delete tombstone: %+v", sn.Items)
-	}
-}
-
-func hasGlobalVarDelete(items []SyncItem, uid string) bool {
-	for _, it := range items {
-		if it.Type == model.SyncTypeVariable && it.UID == uid && (it.Op == model.SyncOpDelete || it.Deleted) {
-			return true
-		}
-	}
-	return false
 }
 
 func mustJSON(t *testing.T, v any) []byte {

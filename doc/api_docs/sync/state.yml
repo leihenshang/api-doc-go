@@ -34,7 +34,7 @@ docs: |-
   |:--|:--|:--|:--|
   |project_id|是|int|项目 ID|
   |since|否|int|客户端本地项目游标；传了则额外返回待拉取变更行数|
-  |global_since|否|int|客户端本地全局变量游标；传了则额外返回全局变量待更新行数|
+  |global_since|否|int|兼容旧客户端（全局变量已移除，忽略该值）|
 
   ## 统一响应
   - `{ "code": 200, "msg": "success", "data": { "cursor", "oldest_available" } }`
@@ -45,9 +45,9 @@ docs: |-
   |:--|:--|:--|
   |cursor|int|项目当前游标（change_log 最大 id）|
   |oldest_available|int|流水窗口下界（gap 判定用）|
-  |global_cursor|int|全局变量最新变更 id|
+  |global_cursor|int|恒为 0（全局变量已移除，保留兼容字段）|
   |pending_count|int|`since` 之后本项目待拉取的变更流水行数（仅传游标时返回）|
-  |pending_global_count|int|`global_since` 之后全局变量待拉取的变更流水行数（仅传游标时返回）|
+  |pending_global_count|int|恒为 0（全局变量已移除，保留兼容字段）|
 
   ## 备注
   - 本地 `cursor < 服务端 cursor` 时需要增量拉取。

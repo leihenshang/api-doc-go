@@ -116,6 +116,13 @@ func registerRoutes(g *gin.RouterGroup, h *handler.Handler, entitySeg string) {
 		u.GET("/token", h.ListTokens)
 		u.DELETE("/token", h.RevokeToken)
 		u.GET("/token/reveal", h.RevealToken)
+		// 根管理员：用户与集合权限管理
+		u.POST("/admin/create", h.AdminCreateUser)
+		u.POST("/admin/reset-pwd", h.AdminResetUserPwd)
+		u.DELETE("/admin", h.AdminDeleteUser)
+		u.GET("/admin/permissions", h.AdminPermissionOverview)
+		u.GET("/admin/perms", h.AdminUserProjectPerms)
+		u.POST("/admin/perm", h.AdminSetUserProjectPerm)
 	}
 	// 同步（S4）
 	{
@@ -240,13 +247,6 @@ func registerRoutes(g *gin.RouterGroup, h *handler.Handler, entitySeg string) {
 		s.POST("", h.CreateShareLink)
 		s.GET("", h.ListShareLinks)
 		s.DELETE("", h.DeleteShareLink)
-	}
-	// 公共属性
-	{
-		p := g.Group("/property")
-		p.GET("", h.ListProperties)
-		p.POST("", h.SaveProperty)
-		p.DELETE("", h.DeleteProperty)
 	}
 	// 消息 / 通知
 	g.POST("/message/send", h.SendMessage)

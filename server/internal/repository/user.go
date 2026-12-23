@@ -86,9 +86,28 @@ func (r *Repository) UpdateUser(ctx context.Context, u *model.UserInfo) error {
 	return r.tx(ctx).Save(u).Error
 }
 
-// ListUsers 分页查询用户。
+// SoftDeleteUser 软删除用户（is_deleted=1），释放用户名/邮箱唯一索引占位。
+func (r *Repository) SoftDeleteUser(ctx context.Context, id uint64) error {
+	return r.tx(ctx).Model(&model.UserInfo{}).Where("id = ?", id).Update("is_deleted", model.IsDeletedYes).Error
+}
+
+// ListUsers 分页查询用户（含超级管理员）：用于 id→名称回显、指派/成员选择。
 func (r *Repository) ListUsers(ctx context.Context, q page.Query, keyword string) ([]model.UserInfo, int64, error) {
+	return r.listUsers(ctx, q, keyword, false)
+}
+
+// ListManageUsers 「用户管理」名录：排除超级管理员（type=3）。
+// 超管是系统种子账号，只在权限矩阵中作为负责人出现；其资料只能本人修改。
+func (r *Repository) ListManageUsers(ctx context.Context, q page.Query, keyword string) ([]model.UserInfo, int64, error) {
+	return r.listUsers(ctx, q, keyword, true)
+}
+
+// listUsers 用户列表公共实现；excludeSuper=true 时排除超管。
+func (r *Repository) listUsers(ctx context.Context, q page.Query, keyword string, excludeSuper bool) ([]model.UserInfo, int64, error) {
 	db := r.active(ctx)
+	if excludeSuper {
+		db = db.Where("type <> ?", model.UserTypeSuperuser)
+	}
 	if keyword != "" {
 		like := keyword + "%"
 		db = db.Where("name LIKE ? OR nick_name LIKE ?", like, like)
@@ -219,6 +238,54 @@ func (r *Repository) ListMembers(ctx context.Context, projectID uint64) ([]model
 	var items []model.UserProject
 	err := r.active(ctx).Where("project_id = ?", projectID).Find(&items).Error
 	return items, err
+}
+
+// ListProjectsByUser 根管理员视角：列出某用户参与的全部项目（含角色与权限位）。
+func (r *Repository) ListProjectsByUser(ctx context.Context, userID uint64) ([]model.UserProject, error) {
+	var items []model.UserProject
+	err := r.active(ctx).Where("user_id = ?", userID).Order("project_id").Find(&items).Error
+	return items, err
+}
+
+// ProjectTitlesByIDs 批量取项目 id → 标题（缺失的 id 不出现在结果里）。
+func (r *Repository) ProjectTitlesByIDs(ctx context.Context, ids []uint64) (map[uint64]string, error) {
+	out := map[uint64]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []model.Project
+	if err := r.active(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, p := range rows {
+		out[p.ID] = p.Title
+	}
+	return out, nil
+}
+
+// MemberOverview 根管理员权限管理页的名录：全部活用户（含超管，供姓名/负责人解析）+
+// 全部活项目 + 全部成员关系。超管不进入「用户管理」名录，但会是项目负责人，需要保留其姓名。
+func (r *Repository) MemberOverview(ctx context.Context) ([]model.UserInfo, []model.Project, []model.UserProject, error) {
+	var users []model.UserInfo
+	if err := r.active(ctx).Order("id").Find(&users).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	var projects []model.Project
+	if err := r.active(ctx).Order("id").Find(&projects).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	var links []model.UserProject
+	if err := r.active(ctx).Find(&links).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	return users, projects, links, nil
+}
+
+// RemoveMember 移除成员（软删除）：把 (user_id, project_id) 活行标为已删。
+func (r *Repository) RemoveMember(ctx context.Context, userID, projectID uint64) error {
+	return r.tx(ctx).Model(&model.UserProject{}).
+		Where("user_id = ? AND project_id = ? AND is_deleted = 0", userID, projectID).
+		Updates(map[string]any{"is_deleted": model.IsDeletedYes, "is_leader": 0}).Error
 }
 
 // SaveMember 保存成员记录变更。

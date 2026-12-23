@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// 变量：项目级环境管理 + 三级变量（请求级/项目级/全局）维护。
-// 项目变量按环境取值（通用 env_id=0 为兜底）；请求变量仅对所属接口生效；
-// 全局变量为应用级（跨项目共享），在「公共属性」页维护，此处只读展示。
+// 变量：项目级环境管理 + 两级变量（请求级/项目级）维护。
+// 项目变量按环境取值（通用 env_id=0 为兜底）；请求变量仅对所属接口生效；变量只在项目内生效（应用级全局变量已移除）。
 import { listApis } from '@/api/content'
 import {
     createVariable, createVariableEnv, deleteVariable, deleteVariableEnv, listVariableEnvs,
@@ -20,8 +19,8 @@ import {
 } from 'naive-ui'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 
-/** 变量作用域：1 请求级（API）/ 2 项目级 / 3 全局（应用级）。 */
-const Scope = { Request: 1, Project: 2, Global: 3 } as const
+/** 变量作用域：1 请求级（API）/ 2 项目级。 */
+const Scope = { Request: 1, Project: 2 } as const
 
 /** 变量名规则与后端一致：字母/下划线开头，仅含字母数字下划线，最长 64 位。 */
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
@@ -55,13 +54,11 @@ const paged = computed(() => rows.value.slice((pageNum.value - 1) * pageSize, pa
 const canCreate = computed(() => project.can(2))
 const canUpdate = computed(() => project.can(4))
 const canDelete = computed(() => project.can(8))
-/** 全局变量在「公共属性」页维护（后续阶段），此处只读。 */
-const canCreateHere = computed(() => canCreate.value && filterScope.value !== Scope.Global)
+const canCreateHere = computed(() => canCreate.value)
 
 const scopeOptions = [
     { label: t('variable.scopeProject'), value: Scope.Project },
     { label: t('variable.scopeRequest'), value: Scope.Request },
-    { label: t('variable.scopeGlobal'), value: Scope.Global },
 ]
 const envFilterOptions = computed(() => [
     { label: t('variable.scopeAll'), value: 'all' },
@@ -100,8 +97,7 @@ const varForm = reactive({
 
 function scopeText(scope: number): string {
     if (scope === Scope.Request) return t('variable.scopeRequest')
-    if (scope === Scope.Project) return t('variable.scopeProject')
-    return t('variable.scopeGlobalPlain')
+    return t('variable.scopeProject')
 }
 
 function envName(envId: number): string {
@@ -114,19 +110,17 @@ function apiName(apiId: number): string {
     return hit ? hit.api_name : `#${apiId}`
 }
 
-/** 归属列：请求变量显示接口，项目变量显示环境，全局变量显示全部项目。 */
+/** 归属列：请求变量显示接口，项目变量显示环境。 */
 function ownerText(v: Variable): string {
     if (v.scope === Scope.Request) return apiName(v.api_id)
-    if (v.scope === Scope.Project) return envName(v.env_id)
-    return t('variable.projectAll')
+    return envName(v.env_id)
 }
 
-function canEditVar(v: Variable): boolean {
-    return v.scope !== Scope.Global && canUpdate.value
+function canEditVar(_v: Variable): boolean {
+    return canUpdate.value
 }
 
 function canDeleteVar(v: Variable): boolean {
-    if (v.scope === Scope.Global) return false
     return v.scope === Scope.Request ? canUpdate.value : canDelete.value
 }
 
@@ -471,7 +465,6 @@ function removeVar(row: Variable): void {
                                 <div class="row-actions">
                                     <n-button v-if="canEditVar(v)" text size="small" @click="openEdit(v)">{{ t('common.edit') }}</n-button>
                                     <n-button v-if="canDeleteVar(v)" text type="error" size="small" @click="removeVar(v)">{{ t('common.delete') }}</n-button>
-                                    <span v-if="v.scope === Scope.Global" class="muted tiny">{{ t('variable.ownedByProperty') }}</span>
                                 </div>
                             </td>
                         </tr>

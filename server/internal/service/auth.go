@@ -93,13 +93,32 @@ func (s *Service) LoadPrincipal(ctx context.Context, userID uint64) (int8, error
 	return u.Type, nil
 }
 
-// ListUsers 分页查询用户。
-// ListUsers 用户列表。所有登录用户可读——备忘清单指派、成员选择、作者名回显都需要
-// 把 user_id 映射成名字；但邮箱 / 手机号 / 最近登录信息属个人信息，只对管理员可见，
-// 否则任意普通账号都能拉走整张用户表。
+// ListUsers 分页查询用户（含超级管理员）。
+// 所有登录用户可读——备忘清单指派、成员选择、作者名回显都需要把 user_id 映射成名字；
+// 但邮箱 / 手机号 / 最近登录信息属个人信息，只对管理员可见，否则任意普通账号都能拉走整张用户表。
 func (s *Service) ListUsers(ctx context.Context, operator model.UserInfo, q page.Query, keyword string) (page.Result[model.UserInfo], error) {
+	return s.listUsers(ctx, operator, q, keyword, false)
+}
+
+// ListManageUsers 「用户管理」名录：排除超级管理员（type=3），供用户管理页使用。
+// 超管是系统种子账号，只在权限矩阵中以负责人出现；其资料只能本人修改（「我的资料」）。
+func (s *Service) ListManageUsers(ctx context.Context, operator model.UserInfo, q page.Query, keyword string) (page.Result[model.UserInfo], error) {
+	return s.listUsers(ctx, operator, q, keyword, true)
+}
+
+// listUsers 用户列表公共实现；excludeSuper=true 时排除超级管理员。
+func (s *Service) listUsers(ctx context.Context, operator model.UserInfo, q page.Query, keyword string, excludeSuper bool) (page.Result[model.UserInfo], error) {
 	q.Normalize()
-	items, total, err := s.repo.ListUsers(ctx, q, keyword)
+	var (
+		items []model.UserInfo
+		total int64
+		err   error
+	)
+	if excludeSuper {
+		items, total, err = s.repo.ListManageUsers(ctx, q, keyword)
+	} else {
+		items, total, err = s.repo.ListUsers(ctx, q, keyword)
+	}
 	if err != nil {
 		return page.Result[model.UserInfo]{}, err
 	}
@@ -127,6 +146,10 @@ func (s *Service) UpdateUser(ctx context.Context, operator model.UserInfo, targe
 	}
 	if operator.ID != targetID && !isAdmin(operator.Type) {
 		return nil, newBiz(errcode.CodeForbidden, "无权修改他人资料")
+	}
+	// 超级管理员账号只能本人修改自己（不能经用户管理被他人改资料/停用/降权；超管走「我的资料」自改）。
+	if u.Type == model.UserTypeSuperuser && operator.ID != targetID {
+		return nil, newBiz(errcode.CodeForbidden, "超级管理员账号只能本人修改")
 	}
 	// 越权判定必须放在赋值之前：一旦先写进 u 再校验，失败路径也会把改动带出去。
 	if err := ensureAccountChangeAllowed(operator, u, req); err != nil {
@@ -194,6 +217,10 @@ func ensureAccountChangeAllowed(operator model.UserInfo, target *model.UserInfo,
 	}
 	if req.Type < model.UserTypeNormal || req.Type > model.UserTypeSuperuser {
 		return newBiz(errcode.CodeParamError, "角色取值非法")
+	}
+	// 超级管理员是系统种子账号，不能经用户管理授予/调整：只允许普通用户与管理员两种角色。
+	if req.Type == model.UserTypeSuperuser {
+		return newBiz(errcode.CodeForbidden, "不能授予超级管理员角色")
 	}
 	return nil
 }

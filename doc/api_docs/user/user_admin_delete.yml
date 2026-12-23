@@ -1,0 +1,40 @@
+info:
+  name: 根管理员_删除用户
+  type: http
+  seq: 10
+
+http:
+  method: DELETE
+  url: "{{host}}/api/user/admin?id=1"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 根管理员软删除用户（不可自删、不可删除超级管理员）。
+
+  ## 请求 URI
+  - `/api/user/admin`
+
+  ## 请求方式
+  - DELETE
+
+  ## 鉴权
+  - 仅超级管理员（type=3），否则 403。
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |id|是|uint|目标用户 id（查询参数）|
+
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": null }`
+  - 错误码：200 / 22 / 14 / 34 / 403
+  - 软删后该账号无法登录，用户名/邮箱唯一索引占位释放可重新注册。

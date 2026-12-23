@@ -1,5 +1,6 @@
-// 变量与环境：三级变量（请求级 API / 项目级 / 全局应用级）+ 项目级环境。
-// 解析优先级：请求级 > 项目级(当前环境) > 项目级(通用 env_id=0) > 全局。
+// 变量与环境：两级变量（请求级 API / 项目级）+ 项目级环境。
+// 解析优先级：请求级 > 项目级(当前环境) > 项目级(通用 env_id=0)。
+// 应用级「全局变量」（原 scope=3）已移除：变量只在项目内生效。
 // 敏感值（is_secret=1）明文入库，仅对外脱敏：列表与解析只回掩码，
 // 编辑回显需显式 with_value=1 且具备写权限（并写操作日志）。详见 doc/变量与环境功能规划.md。
 package service
@@ -29,7 +30,6 @@ const varMaskedValue = varx.MaskedValue
 const (
 	varSourceRequest = "request"
 	varSourceProject = "project"
-	varSourceGlobal  = "global"
 )
 
 // maxSummaryApiIDs 单次批量徽标查询的接口数上限（超出由前端分批）。
@@ -134,9 +134,7 @@ func (s *Service) ListVariables(ctx context.Context, userID uint64, typ int8, q 
 	views := make([]VarView, 0, len(items))
 	revealed := make([]string, 0)
 	for _, v := range items {
-		// 全局变量的明文只对管理员回显。
-		rowPlain := plain && (v.Scope != model.VarScopeGlobal || isAdmin(typ))
-		if rowPlain {
+		if plain {
 			if v.IsSecret == model.VarSecret {
 				revealed = append(revealed, v.Name)
 			}
@@ -204,7 +202,7 @@ func (s *Service) DeleteVariable(ctx context.Context, userID uint64, typ int8, i
 	if err != nil {
 		return err
 	}
-	// 请求变量随接口内容维护，用 update 位；项目变量用 delete 位；全局变量仅管理员。
+	// 请求变量随接口内容维护，用 update 位；项目变量用 delete 位。
 	need := int8(model.PermDelete)
 	if v.Scope == model.VarScopeRequest {
 		need = model.PermUpdate
@@ -224,7 +222,7 @@ func (s *Service) DeleteVariable(ctx context.Context, userID uint64, typ int8, i
 
 // normalizeVariable 校验并组装变量实体：作用域归属、名称规则、同层同环境唯一。
 func (s *Service) normalizeVariable(ctx context.Context, req dto.VariableReq, excludeID uint64) (*model.Variable, error) {
-	if req.Scope != model.VarScopeRequest && req.Scope != model.VarScopeProject && req.Scope != model.VarScopeGlobal {
+	if req.Scope != model.VarScopeRequest && req.Scope != model.VarScopeProject {
 		return nil, newBiz(errcode.CodeParamError, "变量作用域不合法")
 	}
 	name := strings.TrimSpace(req.Name)
@@ -273,8 +271,6 @@ func (s *Service) normalizeVariable(ctx context.Context, req dto.VariableReq, ex
 			}
 			v.EnvID = req.EnvID
 		}
-	case model.VarScopeGlobal:
-		// 全局变量跨项目共享：不绑定项目/接口/环境。
 	}
 	taken, err := s.repo.VariableTaken(ctx, v.Scope, v.ProjectID, v.ApiID, v.EnvID, v.Name, excludeID)
 	if err != nil {
@@ -286,11 +282,8 @@ func (s *Service) normalizeVariable(ctx context.Context, req dto.VariableReq, ex
 	return v, nil
 }
 
-// ensureVariableWritable 按作用域校验写权限：请求级/项目级走项目权限位，全局变量仅管理员。
+// ensureVariableWritable 按作用域校验写权限：请求级/项目级均走项目权限位。
 func (s *Service) ensureVariableWritable(ctx context.Context, userID uint64, typ int8, v *model.Variable, need int8) error {
-	if v.Scope == model.VarScopeGlobal {
-		return s.ensureAdmin(typ)
-	}
 	return s.ensureProjectPermission(ctx, userID, typ, v.ProjectID, need)
 }
 

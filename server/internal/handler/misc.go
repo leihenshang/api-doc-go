@@ -115,43 +115,6 @@ func (h *Handler) DeleteBug(c *gin.Context) {
 	response.OK(c, nil)
 }
 
-// ---- 公共属性 ----
-
-// ListProperties 处理 GET /api/property。
-func (h *Handler) ListProperties(c *gin.Context) {
-	res, err := h.svc.ListProperties(c.Request.Context())
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	response.OK(c, res)
-}
-
-// SaveProperty 处理 POST /api/property（id 为 0 新建，否则更新）。
-func (h *Handler) SaveProperty(c *gin.Context) {
-	var req dto.PropertyReq
-	if !bindJSON(c, &req) {
-		return
-	}
-	p := principal(c)
-	res, err := h.svc.SaveProperty(c.Request.Context(), p.Type, req)
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	response.OK(c, res)
-}
-
-// DeleteProperty 处理 DELETE /api/property/:id。
-func (h *Handler) DeleteProperty(c *gin.Context) {
-	p := principal(c)
-	if err := h.svc.DeleteProperty(c.Request.Context(), p.Type, idParam(c)); err != nil {
-		fail(c, err)
-		return
-	}
-	response.OK(c, nil)
-}
-
 // ---- 消息 / 通知 ----
 
 // SendMessage 处理 POST /api/message/send。

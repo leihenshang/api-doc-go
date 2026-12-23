@@ -15,7 +15,7 @@ export const useVariableStore = defineStore('variable', {
     state: () => ({
         /** projectId → 环境列表。 */
         envs: {} as Record<number, VariableEnv[]>,
-        /** projectId → 当前环境 id（0 = 未选择，仅通用与全局变量参与解析）。 */
+        /** projectId → 当前环境 id（0 = 未选择，仅通用变量参与解析）。 */
         currentEnv: {} as Record<number, number>,
         /** `projectId:envId:apiId` → 解析表。 */
         resolved: {} as Record<string, ResolveItem[]>,

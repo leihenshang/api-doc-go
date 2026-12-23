@@ -1,4 +1,4 @@
-// Bug / 属性 / 消息 / 通知 / 日志 / 外部库 / 文件 接口。
+// Bug / 消息 / 通知 / 日志 / 文件 接口。
 import type { ApiResponse } from '@/types/api';
 import type { Bug, BugAssign, Notification, OpLog, Page, SyncActivityItem } from '@/types/entities';
 import http, { del, get, post, put } from './http';
@@ -21,17 +21,6 @@ export function deleteBug(id: number): Promise<ApiResponse<null>> {
 }
 export function assignBug(payload: { bug_id: number; to_user_id: number; comment?: string }): Promise<ApiResponse<null>> {
     return post<null>('/bug/assign', payload)
-}
-
-// ---- 公共属性 ----
-export function listProperties(): Promise<ApiResponse<Array<Record<string, unknown>>>> {
-    return get<Array<Record<string, unknown>>>('/property')
-}
-export function saveProperty(payload: Record<string, unknown>): Promise<ApiResponse<unknown>> {
-    return post<unknown>('/property', payload)
-}
-export function deleteProperty(id: number): Promise<ApiResponse<null>> {
-    return del<null>('/property', { id })
 }
 
 // ---- 文件上传 ----

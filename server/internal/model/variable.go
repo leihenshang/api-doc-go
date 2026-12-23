@@ -1,10 +1,10 @@
 package model
 
-// 变量作用域：请求级（挂在单个接口）/ 项目级 / 全局（应用级，跨项目共享）。
+// 变量作用域：请求级（挂在单个接口）/ 项目级（跨接口共享，按环境取值）。
+// 应用级「全局变量」（原 scope=3）已移除：变量只在项目内生效，跨项目共享请使用项目模板/导入。
 const (
 	VarScopeRequest int8 = 1
 	VarScopeProject int8 = 2
-	VarScopeGlobal  int8 = 3
 )
 
 // 环境「是否项目默认」标记。
@@ -45,8 +45,8 @@ type VariableEnv struct {
 // TableName 指定表名。
 func (VariableEnv) TableName() string { return "variable_env" }
 
-// Variable 对应变量表 variable：请求级 / 项目级 / 全局共用一张表，靠 scope 区分。
-// 解析优先级：请求级 > 项目级(当前环境) > 项目级(通用 env_id=0) > 全局。
+// Variable 对应变量表 variable：请求级 / 项目级共用一张表，靠 scope 区分。
+// 解析优先级：请求级 > 项目级(当前环境) > 项目级(通用 env_id=0)。
 // 同层同环境不允许重名（局部唯一索引 uk_variable_key，排除软删除行）。
 type Variable struct {
 	BaseModel
@@ -54,11 +54,11 @@ type Variable struct {
 	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_variable_ext_uid,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
 	LastChangeID int64  `gorm:"column:last_change_id;not null;default:0" json:"last_change_id"`
 	Scope        int8   `gorm:"column:scope;not null;default:1;uniqueIndex:uk_variable_key,priority:1,where:is_deleted = 0" json:"scope"`
-	// ProjectID 请求级/项目级必填；全局变量固定 0。
+	// ProjectID 请求级/项目级必填（同属一个项目）。
 	ProjectID uint64 `gorm:"column:project_id;not null;default:0;uniqueIndex:uk_variable_key,priority:2;index:idx_variable_scope,priority:1" json:"project_id"`
 	// ApiID 仅请求级（scope=1）填接口 id，其余为 0。
 	ApiID uint64 `gorm:"column:api_id;not null;default:0;uniqueIndex:uk_variable_key,priority:3;index:idx_variable_scope,priority:2" json:"api_id"`
-	// EnvID 仅项目级生效：0 = 通用兜底，>0 = 绑定某环境；全局变量固定 0。
+	// EnvID 仅项目级生效：0 = 通用兜底，>0 = 绑定某环境。
 	EnvID uint64 `gorm:"column:env_id;not null;default:0;uniqueIndex:uk_variable_key,priority:4" json:"env_id"`
 	Name  string `gorm:"column:name;size:100;not null;uniqueIndex:uk_variable_key,priority:5;index:idx_variable_name" json:"name"`
 	// Value 变量值（明文，含敏感值；对外接口对敏感值脱敏）。

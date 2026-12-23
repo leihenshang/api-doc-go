@@ -97,23 +97,15 @@ type VariableFilter struct {
 	Keyword   string
 }
 
-// ListVariables 按筛选条件返回变量：
-// scope 指定时只看该作用域（全局变量不看项目）；未指定时返回「本项目 + 全局」。
+// ListVariables 按筛选条件返回变量：scope 指定时只看该作用域，未指定时返回本项目全部变量。
 // 关键词只匹配名称与描述（不匹配值，避免探测敏感值）。
 func (r *Repository) ListVariables(ctx context.Context, f VariableFilter) ([]model.Variable, error) {
 	db := r.active(ctx).Model(&model.Variable{})
-	switch {
-	case f.Scope == model.VarScopeGlobal:
-		db = db.Where("scope = ?", model.VarScopeGlobal)
-	case f.Scope > 0:
+	if f.ProjectID > 0 {
+		db = db.Where("project_id = ?", f.ProjectID)
+	}
+	if f.Scope > 0 {
 		db = db.Where("scope = ?", f.Scope)
-		if f.ProjectID > 0 {
-			db = db.Where("project_id = ?", f.ProjectID)
-		}
-	default:
-		if f.ProjectID > 0 {
-			db = db.Where("(project_id = ? OR scope = ?)", f.ProjectID, model.VarScopeGlobal)
-		}
 	}
 	if f.ApiID > 0 {
 		db = db.Where("api_id = ?", f.ApiID)
@@ -152,25 +144,25 @@ func (r *Repository) VariablesByEnv(ctx context.Context, envID uint64) ([]model.
 	return items, err
 }
 
-// VariablesForResolve 返回解析某接口所需的全部变量：全局 + 本项目 + 该接口的请求级变量。
+// VariablesForResolve 返回解析某接口所需的全部变量：本项目 + 该接口的请求级变量。
 func (r *Repository) VariablesForResolve(ctx context.Context, projectID, apiID uint64) ([]model.Variable, error) {
 	var items []model.Variable
 	err := r.active(ctx).
-		Where("scope = ? OR (scope = ? AND project_id = ?) OR (scope = ? AND api_id = ?)",
-			model.VarScopeGlobal, model.VarScopeProject, projectID, model.VarScopeRequest, apiID).
+		Where("(scope = ? AND project_id = ?) OR (scope = ? AND api_id = ?)",
+			model.VarScopeProject, projectID, model.VarScopeRequest, apiID).
 		Find(&items).Error
 	return items, err
 }
 
-// VariablesForApis 批量解析用：全局 + 本项目 + 指定接口集合的请求级变量。
+// VariablesForApis 批量解析用：本项目 + 指定接口集合的请求级变量。
 func (r *Repository) VariablesForApis(ctx context.Context, projectID uint64, apiIDs []uint64) ([]model.Variable, error) {
 	var items []model.Variable
 	if len(apiIDs) == 0 {
 		return items, nil
 	}
 	err := r.active(ctx).
-		Where("scope = ? OR (scope = ? AND project_id = ?) OR (scope = ? AND api_id IN ?)",
-			model.VarScopeGlobal, model.VarScopeProject, projectID, model.VarScopeRequest, apiIDs).
+		Where("(scope = ? AND project_id = ?) OR (scope = ? AND api_id IN ?)",
+			model.VarScopeProject, projectID, model.VarScopeRequest, apiIDs).
 		Find(&items).Error
 	return items, err
 }

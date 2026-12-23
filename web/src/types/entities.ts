@@ -224,7 +224,7 @@ export interface VariableEnv extends BaseEntity {
   priority: number
 }
 
-/** 变量（三级共用）：scope 1 请求级 / 2 项目级 / 3 全局（应用级）。 */
+/** 变量（两级共用）：scope 1 请求级 / 2 项目级（应用级全局变量已移除）。 */
 export interface Variable extends BaseEntity {
   scope: number
   project_id: number
@@ -242,7 +242,7 @@ export interface Variable extends BaseEntity {
 
 /** 解析结果项：变量 + 生效来源。 */
 export interface ResolveItem extends Variable {
-  source: 'request' | 'project' | 'global'
+  source: 'request' | 'project'
 }
 
 /** 接口列表的变量徽标统计。 */
@@ -385,4 +385,50 @@ export interface Page<T> {
   pageNum: number
   pageSize: number
   pageTotal: number
+}
+
+// ---- 根管理员：集合权限管理 ----
+
+/** 权限矩阵中的用户列（可被分配集合权限的普通用户 / 管理员；不含超级管理员）。 */
+export interface PermissionUser {
+  id: number
+  name: string
+  nick_name: string
+  type: number
+  state: number
+}
+
+/** 权限矩阵中的项目行（含负责人与成员数）。 */
+export interface PermissionProject {
+  id: number
+  title: string
+  leader_id: number
+  leader_name: string
+  member_count: number
+}
+
+/** 一格授权：user × project → 权限位与负责人标记（带用户显示名）。 */
+export interface PermissionGrant {
+  user_id: number
+  user_name: string
+  nick_name: string
+  user_type: number
+  project_id: number
+  permission: number
+  is_leader: number
+}
+
+/** 全站权限矩阵（GET /user/admin/permissions）。 */
+export interface PermissionOverview {
+  users: PermissionUser[]
+  projects: PermissionProject[]
+  grants: PermissionGrant[]
+}
+
+/** 某用户在某项目的权限条目（GET /user/admin/perms）。 */
+export interface UserProjectPerm {
+  project_id: number
+  project_name: string
+  is_leader: number
+  permission: number
 }

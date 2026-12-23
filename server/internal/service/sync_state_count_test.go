@@ -4,12 +4,12 @@ import (
 	"testing"
 
 	"apidoc/internal/dto"
-	"apidoc/internal/model"
 )
 
 // The pending-update count must count change rows, not the ID gap: change_log
 // IDs are global across projects, so other projects' writes inflate the
 // cursor difference but not this project's pending items.
+// 全局变量移除后 pending_global_count 恒为 0（兼容字段）。
 func TestSyncStateSinceCountsActualRowsNotCursorGap(t *testing.T) {
 	t.Parallel()
 	f := newVarFixture(t)
@@ -31,15 +31,8 @@ func TestSyncStateSinceCountsActualRowsNotCursorGap(t *testing.T) {
 			t.Fatalf("CreateApi other: %v", err)
 		}
 	}
-	// Exactly one change on the tracked project...
+	// Exactly one change on the tracked project.
 	f.newAPI(t, "counted-api", "https://example.test/api", "")
-	// ...and one global variable change.
-	val := "global-value"
-	if _, err := f.s.CreateVariable(f.ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
-		Scope: model.VarScopeGlobal, Name: "count_global", Value: &val,
-	}); err != nil {
-		t.Fatalf("CreateVariable global: %v", err)
-	}
 
 	after, err := f.s.SyncState(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID)
 	if err != nil {
@@ -49,22 +42,22 @@ func TestSyncStateSinceCountsActualRowsNotCursorGap(t *testing.T) {
 		t.Fatalf("test setup: cursor gap = %d, want > 1 from other project's log IDs", after.Cursor-before.Cursor)
 	}
 
-	got, err := f.s.SyncStateSince(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, before.Cursor, before.GlobalCursor)
+	got, err := f.s.SyncStateSince(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, before.Cursor, 0)
 	if err != nil {
 		t.Fatalf("SyncStateSince: %v", err)
 	}
-	if got.Cursor != after.Cursor || got.GlobalCursor != after.GlobalCursor {
-		t.Errorf("cursors = %d/%d, want %d/%d", got.Cursor, got.GlobalCursor, after.Cursor, after.GlobalCursor)
+	if got.Cursor != after.Cursor || got.GlobalCursor != 0 {
+		t.Errorf("cursors = %d/%d, want %d/0", got.Cursor, got.GlobalCursor, after.Cursor)
 	}
 	if got.PendingCount != 1 {
 		t.Errorf("PendingCount = %d, want 1 (row count, not cursor gap %d)", got.PendingCount, after.Cursor-before.Cursor)
 	}
-	if got.PendingGlobalCount != 1 {
-		t.Errorf("PendingGlobalCount = %d, want 1", got.PendingGlobalCount)
+	if got.PendingGlobalCount != 0 {
+		t.Errorf("PendingGlobalCount = %d, want 0（全局变量已移除）", got.PendingGlobalCount)
 	}
 
 	// Asking from the current cursors yields zero, not 1.
-	clean, err := f.s.SyncStateSince(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, after.Cursor, after.GlobalCursor)
+	clean, err := f.s.SyncStateSince(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, after.Cursor, 0)
 	if err != nil {
 		t.Fatalf("SyncStateSince clean: %v", err)
 	}

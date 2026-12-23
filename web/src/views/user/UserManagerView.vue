@@ -1,18 +1,21 @@
 <script setup lang="ts">
-// 用户管理：列表/检索，管理员可改昵称、邮箱、状态与角色。
-import { listUsers, updateProfile } from '@/api/auth'
+// 用户管理：列表/检索；管理员可改昵称、邮箱、状态与角色；根管理员（超管）可新增用户、重置口令、删除用户。
+import { adminCreateUser, adminDeleteUser, adminResetUserPwd, listUsers, updateProfile } from '@/api/auth'
 import TablePager from '@/components/TablePager.vue'
 import { useUserStore } from '@/stores/user'
 import { ErrCode } from '@/types/api'
 import type { User } from '@/types/entities'
 import { fmtTime } from '@/utils/format'
 import {
-    NButton, NCard, NEmpty, NForm, NFormItem, NInput, NModal, NSelect, NSpin, NTable, NTag, useMessage,
+    NButton, NCard, NEmpty, NForm, NFormItem, NInput, NModal, NSelect, NSpin, NTable, NTag, useDialog, useMessage,
 } from 'naive-ui'
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const message = useMessage()
+const dialog = useDialog()
 const userStore = useUserStore()
+const { t } = useI18n()
 const rows = ref<User[]>([])
 const total = ref(0)
 const pageNum = ref(1)
@@ -22,29 +25,38 @@ const keyword = ref('')
 const show = ref(false)
 const edit = reactive({ id: 0, nick_name: '', email: '', state: 1, type: 1 })
 
+/** 根管理员（超管）才有的用户增删改入口。 */
+const isSuperuser = computed(() => userStore.isSuperuser)
+
+// ---- 根管理员：新增用户 ----
+const createShow = ref(false)
+const createForm = reactive({ name: '', pwd: '', nick_name: '', email: '', type: 1 })
+
+// ---- 根管理员：重置口令 ----
+const pwdShow = ref(false)
+const pwdTarget = ref<{ id: number; name: string } | null>(null)
+const pwdValue = ref('')
+
 const stateOptions = [
   { label: '正常', value: 1 },
   { label: '禁用', value: 2 },
 ]
-/** 角色文案：与下拉分开，避免按权限裁剪选项后表格里查不到超管的标签。 */
-const ROLE_LABELS: Record<number, string> = { 1: '普通用户', 2: '管理员', 3: '超级管理员' }
+/**
+ * 角色文案与下拉：只有「普通用户 / 管理员」两种可分配角色。
+ * 超级管理员（type=3）是系统种子账号，不在用户管理名录里，也不可授予/新建/编辑他人。
+ */
+const ROLE_LABELS: Record<number, string> = { 1: '普通用户', 2: '管理员' }
 const ALL_ROLE_OPTIONS = [
   { label: '普通用户', value: 1 },
   { label: '管理员', value: 2 },
-  { label: '超级管理员', value: 3 },
 ]
-/** 当前账号的角色等级；可授予的角色不得超过它（后端同样只允许超管改角色）。 */
-const operatorType = computed(() => userStore.userInfo?.type ?? 0)
-const typeOptions = computed(() => ALL_ROLE_OPTIONS.filter((o) => o.value <= operatorType.value))
-/** 超管账号只有超管能改，其他管理员连编辑入口都不给。 */
-function canEditRow(u: User): boolean {
-  return u.type !== 3 || operatorType.value === 3
-}
+const typeOptions = computed(() => ALL_ROLE_OPTIONS)
 
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const res = await listUsers({ keyword: keyword.value, page_num: pageNum.value, page_size: pageSize.value })
+    // manage=1：用户管理名录（后端排除超级管理员；超管只本人维护自己）
+    const res = await listUsers({ keyword: keyword.value, page_num: pageNum.value, page_size: pageSize.value, manage: 1 })
     if (res.code === ErrCode.Success && res.data) {
       rows.value = res.data.items
       total.value = res.data.total
@@ -76,6 +88,52 @@ async function save(): Promise<void> {
   await load()
 }
 
+async function submitCreate(): Promise<void> {
+  if (!createForm.name.trim() || !createForm.pwd) {
+    message.warning(t('permission.nameRequired'))
+    return
+  }
+  const res = await adminCreateUser({ ...createForm })
+  if (res.code !== ErrCode.Success) {
+    message.error(res.msg || t('common.createFailed'))
+    return
+  }
+  message.success(t('permission.created'))
+  createShow.value = false
+  Object.assign(createForm, { name: '', pwd: '', nick_name: '', email: '', type: 1 })
+  await load()
+}
+
+async function submitResetPwd(): Promise<void> {
+  if (!pwdTarget.value || !pwdValue.value) return
+  const res = await adminResetUserPwd(pwdTarget.value.id, pwdValue.value)
+  if (res.code !== ErrCode.Success) {
+    message.error(res.msg || t('common.opFailed'))
+    return
+  }
+  message.success(t('permission.resetPwdDone'))
+  pwdShow.value = false
+  pwdValue.value = ''
+}
+
+function removeUser(u: User): void {
+  dialog.warning({
+    title: t('permission.deleteUser'),
+    content: t('permission.deleteConfirm', { name: u.name }),
+    positiveText: t('common.delete'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: async () => {
+      const res = await adminDeleteUser(u.id)
+      if (res.code !== ErrCode.Success) {
+        message.error(res.msg || t('common.deleteFailed'))
+        return false
+      }
+      message.success(t('permission.deleted'))
+      await load()
+    },
+  })
+}
+
 onMounted(load)
 </script>
 
@@ -86,8 +144,11 @@ onMounted(load)
         <h1 class="page-title">用户管理</h1>
         <p class="page-sub">共 {{ total }} 位用户</p>
       </div>
-      <n-input v-model:value="keyword" placeholder="按账号 / 昵称前缀检索" clearable class="search" @keyup.enter="reload(1)"
-        @clear="reload(1)" />
+      <div class="hd-ops">
+        <n-input v-model:value="keyword" placeholder="按账号 / 昵称前缀检索" clearable class="search" @keyup.enter="reload(1)"
+          @clear="reload(1)" />
+        <n-button v-if="isSuperuser" type="primary" @click="createShow = true">{{ t('permission.createUser') }}</n-button>
+      </div>
     </div>
 
     <n-card :bordered="true" class="table-card" content-style="padding: 0">
@@ -103,7 +164,7 @@ onMounted(load)
               <th style="width: 120px">角色</th>
               <th style="width: 90px">状态</th>
               <th style="width: 170px">注册时间</th>
-              <th style="width: 80px">操作</th>
+              <th style="width: 200px">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -119,7 +180,18 @@ onMounted(load)
                 </n-tag>
               </td>
               <td class="muted nowrap">{{ fmtTime(u.create_time) }}</td>
-              <td><n-button text type="primary" size="small" :disabled="!canEditRow(u)" @click="openEdit(u)">编辑</n-button></td>
+              <td>
+                <div class="row-actions">
+                  <n-button text type="primary" size="small" @click="openEdit(u)">编辑</n-button>
+                  <n-button v-if="isSuperuser" text size="small" @click="pwdTarget = { id: u.id, name: u.name }; pwdShow = true">
+                    {{ t('permission.resetPwd') }}
+                  </n-button>
+                  <n-button v-if="isSuperuser" text type="error" size="small" :disabled="u.id === userStore.userInfo?.id"
+                    @click="removeUser(u)">
+                    {{ t('permission.deleteUser') }}
+                  </n-button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </n-table>
@@ -141,10 +213,51 @@ onMounted(load)
         </div>
       </template>
     </n-modal>
+
+    <!-- 根管理员：新增用户 -->
+    <n-modal v-model:show="createShow" preset="card" :title="t('permission.createUser')" style="width: 460px">
+      <n-form label-placement="left" label-width="76">
+        <n-form-item :label="t('permission.name')"><n-input v-model:value="createForm.name" /></n-form-item>
+        <n-form-item :label="t('permission.pwd')">
+          <n-input v-model:value="createForm.pwd" type="password" show-password-on="click"
+            :placeholder="t('permission.pwdPlaceholder')" />
+        </n-form-item>
+        <n-form-item :label="t('permission.nickName')"><n-input v-model:value="createForm.nick_name" /></n-form-item>
+        <n-form-item :label="t('permission.email')"><n-input v-model:value="createForm.email" /></n-form-item>
+        <n-form-item :label="t('permission.role')">
+          <n-select v-model:value="createForm.type" :options="ALL_ROLE_OPTIONS" />
+        </n-form-item>
+      </n-form>
+      <template #footer>
+        <div class="foot">
+          <n-button size="small" @click="createShow = false">{{ t('common.cancel') }}</n-button>
+          <n-button type="primary" size="small" @click="submitCreate">{{ t('common.create') }}</n-button>
+        </div>
+      </template>
+    </n-modal>
+
+    <!-- 根管理员：重置口令 -->
+    <n-modal v-model:show="pwdShow" preset="card"
+      :title="t('permission.resetPwdTitle', { name: pwdTarget?.name ?? '' })" style="width: 420px">
+      <n-input v-model:value="pwdValue" type="password" show-password-on="click"
+        :placeholder="t('permission.resetPwdPlaceholder')" />
+      <template #footer>
+        <div class="foot">
+          <n-button size="small" @click="pwdShow = false">{{ t('common.cancel') }}</n-button>
+          <n-button type="primary" size="small" @click="submitResetPwd">{{ t('common.save') }}</n-button>
+        </div>
+      </template>
+    </n-modal>
   </div>
 </template>
 
 <style scoped>
+.hd-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .search {
   width: 240px;
 }

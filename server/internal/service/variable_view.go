@@ -19,7 +19,7 @@ func varRank(v model.Variable, envID uint64) (int, bool) {
 
 // toShareVar 把实体映射为共享层变量：项目变量按是否绑定环境区分「当前环境」与「通用」。
 func toShareVar(v model.Variable) varx.Var {
-	scope := varx.ScopeGlobal
+	scope := varx.ScopeProjectCommon
 	switch v.Scope {
 	case model.VarScopeRequest:
 		scope = varx.ScopeRequest
@@ -41,27 +41,21 @@ func toShareVar(v model.Variable) varx.Var {
 
 // varSourceOf 返回变量来源标记。
 func varSourceOf(v model.Variable) string {
-	switch v.Scope {
-	case model.VarScopeRequest:
+	if v.Scope == model.VarScopeRequest {
 		return varSourceRequest
-	case model.VarScopeProject:
-		return varSourceProject
 	}
-	return varSourceGlobal
+	return varSourceProject
 }
 
 // scopeLabel 生成唯一冲突文案里的作用域描述。
 func scopeLabel(v *model.Variable) string {
-	switch v.Scope {
-	case model.VarScopeRequest:
+	if v.Scope == model.VarScopeRequest {
 		return "该接口下"
-	case model.VarScopeProject:
-		if v.EnvID == 0 {
-			return "该项目的通用变量中"
-		}
-		return "该项目环境中"
 	}
-	return "全局变量中"
+	if v.EnvID == 0 {
+		return "该项目的通用变量中"
+	}
+	return "该项目环境中"
 }
 
 // maskVariable 实体转视图：敏感值只回掩码并标记是否有值。

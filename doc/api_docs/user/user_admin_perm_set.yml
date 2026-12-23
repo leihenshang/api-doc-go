@@ -1,0 +1,42 @@
+info:
+  name: 根管理员_设置集合权限
+  type: http
+  seq: 13
+
+http:
+  method: POST
+  url: "{{host}}/api/user/admin/perm"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 根管理员为某用户在某项目设置集合权限（覆盖式）；permission=0 表示移除成员。
+
+  ## 请求 URI
+  - `/api/user/admin/perm`
+
+  ## 请求方式
+  - POST
+
+  ## 鉴权
+  - 仅超级管理员（type=3），否则 403。
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |user_id|是|uint|目标用户 id（普通用户 / 管理员；超级管理员不可调权）|
+  |project_id|是|uint|目标项目 id|
+  |permission|是|int|权限位 0~15；0 = 移出项目（移除成员）|
+  |is_leader|否|int|1 = 设为负责人（自动授予全权限 15；同项目只保留一个负责人）|
+
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": null }`
+  - 错误码：200 / 22（权限位非法、用户或项目不存在）/ 14 / 34 / 403

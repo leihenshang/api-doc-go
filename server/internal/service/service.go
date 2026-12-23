@@ -100,12 +100,12 @@ func ensureNotStale(expected string, current time.Time, what string) error {
 	return nil
 }
 
-// ensureAdmin 校验主体为管理员/超管（全局变量等应用级资源仅管理员可维护）。
-func (s *Service) ensureAdmin(typ int8) error {
-	if isAdmin(typ) {
+// ensureSuperuser 校验主体为超级管理员（根管理员）：用户角色、集合权限等系统级管理仅超管可做。
+func (s *Service) ensureSuperuser(typ int8) error {
+	if typ == model.UserTypeSuperuser {
 		return nil
 	}
-	return newBiz(errcode.CodeForbidden, "仅管理员可维护全局变量")
+	return newBiz(errcode.CodeForbidden, "仅根管理员可执行该操作")
 }
 
 // ensureProjectPermission 校验用户对项目的操作权限；管理员放行。

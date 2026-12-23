@@ -83,17 +83,6 @@ type FieldMapping struct {
 // TableName 指定表名。
 func (FieldMapping) TableName() string { return "field_mapping" }
 
-// Property 对应公共属性表 property。
-type Property struct {
-	ID          uint64 `gorm:"primaryKey;autoIncrement" json:"id"`
-	Tag         string `gorm:"column:tag;size:100;not null" json:"tag"`
-	TagName     string `gorm:"column:tag_name;size:100;not null" json:"tag_name"`
-	Description string `gorm:"column:description;size:100" json:"description"`
-}
-
-// TableName 指定表名。
-func (Property) TableName() string { return "property" }
-
 // Message 对应消息/验证码表 message。
 type Message struct {
 	BaseModel

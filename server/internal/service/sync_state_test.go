@@ -1,7 +1,7 @@
 package service
 
-// R2 补强：/sync/state 要回报全局变量的最新变更 id，
-// 客户端据此在「项目游标没动、全局变量变了」时仍拉一次增量。
+// 应用级全局变量移除后：/sync/state 的 global_cursor 恒为 0（兼容字段），
+// 项目游标只随本项目变更前进。
 
 import (
 	"testing"
@@ -10,7 +10,7 @@ import (
 	"apidoc/internal/model"
 )
 
-func TestSyncStateGlobalCursorAdvances(t *testing.T) {
+func TestSyncStateHasNoGlobalCursor(t *testing.T) {
 	t.Parallel()
 	f := newVarFixture(t)
 	ctx := f.ctx
@@ -19,23 +19,26 @@ func TestSyncStateGlobalCursorAdvances(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SyncState: %v", err)
 	}
+	if before.GlobalCursor != 0 {
+		t.Fatalf("GlobalCursor 应恒为 0，got %d", before.GlobalCursor)
+	}
 
-	val := "https://global.example.com"
+	// 项目内变量变更应推进项目游标，但不产生全局游标。
+	val := "https://dev.example.com"
 	if _, err := f.s.CreateVariable(ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
-		Scope: model.VarScopeGlobal, Name: "g_state", Value: &val,
+		Scope: model.VarScopeProject, ProjectID: f.proj.ID, Name: "g_state", Value: &val,
 	}); err != nil {
 		t.Fatalf("CreateVariable: %v", err)
 	}
 
 	after, err := f.s.SyncState(ctx, f.admin.ID, f.admin.Type, f.proj.ID)
 	if err != nil {
-		t.Fatalf("SyncState: %v", err)
+		t.Fatalf("SyncState after: %v", err)
 	}
-	if after.GlobalCursor <= before.GlobalCursor {
-		t.Fatalf("全局变量变更应推进 GlobalCursor：%d → %d", before.GlobalCursor, after.GlobalCursor)
+	if after.GlobalCursor != 0 {
+		t.Fatalf("GlobalCursor 应仍为 0，got %d", after.GlobalCursor)
 	}
-	// 全局变量不属于项目：项目游标不该因此前进。
-	if after.Cursor != before.Cursor {
-		t.Fatalf("全局变量不应推进项目游标：%d → %d", before.Cursor, after.Cursor)
+	if after.Cursor <= before.Cursor {
+		t.Fatalf("项目变量变更应推进项目游标：%d → %d", before.Cursor, after.Cursor)
 	}
 }

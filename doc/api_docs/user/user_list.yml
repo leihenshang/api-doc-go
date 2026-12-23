@@ -35,6 +35,7 @@ docs: |-
 |keyword|否|string|账号/昵称前缀|
 |page_num|否|int|页码|
 |page_size|否|int|每页|
+|manage|否|int|1 = 用户管理名录（排除超级管理员）；缺省为通用名录（含超管，供 id→名称回显）|
 
   ## 统一响应
   - `{ "code": 200, "msg": "success", "data": ... }`，HTTP 状态码恒为 200
@@ -42,3 +43,4 @@ docs: |-
 
   ## 备注
   - 契约实现见 backend `internal/dto/dto.go` 与对应 handler。
+  - `manage=1` 时排除超级管理员（type=3）：超管是系统种子账号，其资料只能本人修改，不出现在用户管理名录。

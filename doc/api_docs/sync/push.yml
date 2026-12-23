@@ -57,7 +57,7 @@ docs: |-
   |results[].op_id|string|对应请求的 op_id|
   |results[].status|string|ok / conflict / rejected|
   |results[].item_rev|int|成功后的条目版本|
-  |results[].reason|string|rejected 原因：readonly（项目关闭客户端写入）/ forbidden（无权限，含非管理员删全局变量）/ parent_missing（所属分组或父条目还没上传）/ invalid（参数或数据不合法）/ global_readonly（客户端改全局变量，只读镜像）/ field_duplicate（字段字典重复）/ lookup failed / transaction failed / 变更流水写入失败 / idempotency record failed|
+  |results[].reason|string|rejected 原因：readonly（项目关闭客户端写入）/ forbidden（无权限）/ parent_missing（所属分组或父条目还没上传）/ invalid（参数或数据不合法）/ field_duplicate（字段字典重复）/ lookup failed / transaction failed / 变更流水写入失败 / idempotency record failed|
   |results[].server|object|conflict 时的服务端版本（payload）|
   |cursor|int|推送后项目游标|
 

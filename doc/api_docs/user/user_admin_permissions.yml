@@ -1,0 +1,43 @@
+info:
+  name: 根管理员_权限矩阵
+  type: http
+  seq: 11
+
+http:
+  method: GET
+  url: "{{host}}/api/user/admin/permissions"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 全站用户 × 项目集合权限矩阵（供「权限管理」页展示）。
+
+  ## 请求 URI
+  - `/api/user/admin/permissions`
+
+  ## 请求方式
+  - GET
+
+  ## 鉴权
+  - 仅超级管理员（type=3），否则 403。
+
+  ## 响应字段
+  |字段名|类型|说明|
+  |:--|:--|:--|
+  |users|array|可分配权限的用户（不含超级管理员；id/name/nick_name/type/state）|
+  |projects|array|全部未删除项目（id/title/leader_id/leader_name/member_count）|
+  |grants|array|成员关系（user_id/user_name/nick_name/user_type/project_id/permission/is_leader）|
+
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": { "users": [], "projects": [], "grants": [] } }`
+
+  ## 备注
+  - 超级管理员（type=3）不出现在 `users` 中，也不能被授予/移除集合权限；`projects[].leader_*` 供按项目维护视图展示负责人。

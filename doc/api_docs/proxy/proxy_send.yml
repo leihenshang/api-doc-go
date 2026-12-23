@@ -35,7 +35,7 @@ docs: |-
   |:--|:--|:--|:--|
   |project_id|是|uint|项目 ID（权限校验与变量解析）|
   |api_id|否|uint|接口 ID（用于请求级变量与审计对象）|
-  |env_id|否|uint|环境 ID（缺省 0 = 仅通用/全局变量）|
+  |env_id|否|uint|环境 ID（缺省 0 = 仅通用变量）|
   |method|是|string|GET / POST / PUT / PATCH / DELETE / HEAD|
   |url|是|string|完整 http(s) URL，支持 `{{变量}}`|
   |headers|否|array|`[{name,value,enabled}]`，值支持变量|

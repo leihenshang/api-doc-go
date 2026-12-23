@@ -98,14 +98,13 @@ func resolveValue(items []ResolveItem, name string) (string, string, bool) {
 	return "", "", false
 }
 
-// TestVariableResolvePrecedence 覆盖四层优先级与环境隔离：
-// 请求级 > 项目级(当前环境) > 项目级(通用) > 全局；绑定其它环境的变量不参与解析。
+// TestVariableResolvePrecedence 覆盖三层优先级与环境隔离：
+// 请求级 > 项目级(当前环境) > 项目级(通用)；绑定其它环境的变量不参与解析。
 func TestVariableResolvePrecedence(t *testing.T) {
 	t.Parallel()
 	f := newVarFixture(t)
 	api := f.newAPI(t, "list", "https://{{host}}/api/user/list?token={{token}}", "")
 
-	f.newVar(t, dto.VariableReq{Scope: model.VarScopeGlobal, Name: "token", Value: strPtr("global")})
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, Name: "token", Value: strPtr("common")})
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, EnvID: f.dev.ID, Name: "token", Value: strPtr("dev")})
 	reqVar := f.newVar(t, dto.VariableReq{Scope: model.VarScopeRequest, ProjectID: f.proj.ID, ApiID: api.ID, Name: "token", Value: strPtr("request")})
@@ -308,7 +307,7 @@ func TestVariableUniquenessAndReuse(t *testing.T) {
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, EnvID: f.dev.ID, Name: "baseUrl", Value: strPtr("c")})
 }
 
-// TestVariablePermissions 覆盖写权限：只读成员不能建项目/请求变量，全局变量仅管理员可维护。
+// TestVariablePermissions 覆盖写权限：只读成员不能建项目/请求变量。
 func TestVariablePermissions(t *testing.T) {
 	t.Parallel()
 	f := newVarFixture(t)
@@ -330,15 +329,7 @@ func TestVariablePermissions(t *testing.T) {
 		t.Fatalf("只读成员建请求变量应被拒，got %v", err)
 	}
 
-	_, err = f.s.CreateVariable(f.ctx, bob.ID, bob.Type, dto.VariableReq{
-		Scope: model.VarScopeGlobal, Name: "apikey", Value: strPtr("x"),
-	})
-	if !errors.As(err, &be) || be.Code != errcode.CodeForbidden {
-		t.Fatalf("非管理员建全局变量应被拒，got %v", err)
-	}
-
-	// 管理员可建全局变量；提权后成员可建项目变量。
-	f.newVar(t, dto.VariableReq{Scope: model.VarScopeGlobal, Name: "apikey", Value: strPtr("x")})
+	// 提权后成员可建项目变量。
 	if err := f.s.SetPermission(f.ctx, f.admin.ID, f.admin.Type, dto.SetPermissionReq{
 		ProjectID: f.proj.ID, UserID: bob.ID, Permission: model.PermAll,
 	}); err != nil {
@@ -360,7 +351,7 @@ func TestVariableSummaryMatchesResolve(t *testing.T) {
 
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeRequest, ProjectID: f.proj.ID, ApiID: api.ID, Name: "token", Value: strPtr("t")})
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, EnvID: f.dev.ID, Name: "host", Value: strPtr("https://dev")})
-	f.newVar(t, dto.VariableReq{Scope: model.VarScopeGlobal, Name: "keyword", Value: strPtr("tzq")})
+	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, Name: "keyword", Value: strPtr("tzq")})
 
 	sum, err := f.s.SummarizeVariables(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, f.dev.ID, []uint64{api.ID})
 	if err != nil {

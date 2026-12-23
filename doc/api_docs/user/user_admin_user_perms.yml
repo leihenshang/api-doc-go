@@ -1,0 +1,46 @@
+info:
+  name: 根管理员_用户权限清单
+  type: http
+  seq: 12
+
+http:
+  method: GET
+  url: "{{host}}/api/user/admin/perms?id=1"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 查某用户参与的全部项目及其集合权限（根管理员视角）。
+
+  ## 请求 URI
+  - `/api/user/admin/perms`
+
+  ## 请求方式
+  - GET
+
+  ## 鉴权
+  - 仅超级管理员（type=3），否则 403。
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |id|是|uint|用户 id（查询参数）|
+
+  ## 响应字段
+  |字段名|类型|说明|
+  |:--|:--|:--|
+  |project_id|uint|项目 id|
+  |project_name|string|项目标题|
+  |is_leader|int|1 负责人 / 0 普通成员|
+  |permission|int|权限位（1 读 / 2 建 / 4 改 / 8 删 / 15 全部）|
+
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": [...] }`
