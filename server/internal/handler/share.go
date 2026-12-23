@@ -49,6 +49,21 @@ func (h *Handler) DeleteShareLink(c *gin.Context) {
 	response.OK(c, nil)
 }
 
+// UpdateShareLink 处理 PUT /api/share，切换「允许导出」开关（列表内联开关）。
+func (h *Handler) UpdateShareLink(c *gin.Context) {
+	var req dto.ShareLinkUpdateReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	p := principal(c)
+	res, err := h.svc.UpdateShareLink(c.Request.Context(), p.UserID, p.Type, req)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	response.OK(c, res)
+}
+
 // SharePayload 处理 GET /api/share/:token（**免登录**），返回只读的项目文档数据。
 func (h *Handler) SharePayload(c *gin.Context) {
 	res, err := h.svc.SharePayload(c.Request.Context(), c.Param("token"))

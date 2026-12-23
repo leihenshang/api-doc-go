@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 免登录只读分享页（/share/:token）：左侧目录树 + 右侧接口/文档详情，无任何编辑入口。
 // 数据来自 GET /api/share/:token（公开接口；令牌无效/过期时给出提示页）。
+// 分享链接创建时开启 allow_export=1 后，本页提供 Markdown 导出（整份或当前项）。
 import { getSharePayload } from '@/api/share'
 import ApiParamTable from '@/components/ApiParamTable.vue'
 import JsonBlock from '@/components/JsonBlock.vue'
@@ -9,8 +10,10 @@ import RepoMark from '@/components/RepoMark.vue'
 import { ErrCode } from '@/types/api'
 import type { ApiDoc, ApiHeader, ApiParam, DocItem, ShareView } from '@/types/entities'
 import { headersToParams } from '@/utils/api-params'
+import { apiToMarkdown, downloadText, projectToMarkdown, safeName } from '@/utils/export-doc'
 import { DEFAULT_DOC_ICON, isImageIcon } from '@/utils/icon'
-import { NEmpty, NSpin } from 'naive-ui'
+import { NButton, NDropdown, NEmpty, NSpin } from 'naive-ui'
+import type { DropdownOption } from 'naive-ui'
 import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/preview.css'
 import 'md-editor-v3/lib/style.css'
@@ -116,6 +119,51 @@ function selectDoc(d: DocItem): void {
     currentApi.value = null
 }
 
+/** 分享链接是否开启访客导出（由项目管理员创建链接时决定）。 */
+const canExport = computed(() => data.value?.allow_export === 1)
+
+const exportOptions = computed<DropdownOption[]>(() => [
+    { label: '导出全部（Markdown 单文件）', key: 'all' },
+    {
+        label: `导出当前${currentApi.value ? '接口' : currentDoc.value ? '文档' : ''}（.md）`,
+        key: 'current',
+        disabled: !currentApi.value && !currentDoc.value,
+    },
+])
+
+/** 导出当前分享的全部接口与文档为 Markdown 单文件。 */
+function exportAllMd(): void {
+    const d = data.value
+    if (!d) return
+    const info = { title: d.project.title, description: d.project.description, version: d.project.version }
+    const base = safeName(d.project.title, 'share')
+    downloadText(`${base}.md`, projectToMarkdown(info, d.groups, d.apis, d.docs), 'text/markdown')
+}
+
+/** 导出当前选中的接口或文档为 Markdown。 */
+function exportCurrentMd(): void {
+    const d = data.value
+    if (!d) return
+    if (currentApi.value) {
+        const a = currentApi.value
+        const base = safeName(`${a.http_method_type}-${a.api_name}`, `api-${a.id}`)
+        downloadText(`${base}.md`, apiToMarkdown(a, d.groups), 'text/markdown')
+        return
+    }
+    if (currentDoc.value) {
+        const doc = currentDoc.value
+        const base = safeName(doc.title || 'doc', `doc-${doc.id}`)
+        const body = (doc.content || '').trim()
+        const md = body.startsWith('#') ? `${body}\n` : `# ${doc.title || '未命名文档'}\n\n${body || '_（空文档）_'}\n`
+        downloadText(`${base}.md`, md, 'text/markdown')
+    }
+}
+
+function onExportSelect(key: string | number): void {
+    if (key === 'all') exportAllMd()
+    else exportCurrentMd()
+}
+
 onMounted(async () => {
     try {
         const res = await getSharePayload(token.value)
@@ -147,6 +195,9 @@ onMounted(async () => {
                 <span v-if="data.remark" class="meta">{{ data.remark }}</span>
             </div>
             <input v-if="data" v-model="keyword" class="sh-search" type="search" placeholder="搜索接口 / 文档" />
+            <n-dropdown v-if="canExport" trigger="click" :options="exportOptions" @select="onExportSelect">
+                <n-button size="small" class="sh-export" title="导出为 Markdown">导出 Markdown</n-button>
+            </n-dropdown>
         </header>
 
         <n-spin :show="loading" class="sh-spin">
@@ -294,6 +345,10 @@ onMounted(async () => {
     border: 1px solid var(--app-border);
     border-radius: 4px;
     font-size: 13px;
+}
+
+.sh-export {
+    flex: 0 0 auto;
 }
 
 .sh-spin {

@@ -35,6 +35,7 @@ docs: |-
   |project_id|是|uint|项目 ID|
   |remark|否|string|备注（给谁看、用途）|
   |expire_days|否|int|有效期天数，0/缺省 = 永久有效|
+  |allow_export|否|int|是否允许访客在只读分享页导出 Markdown：1 允许 / 0 禁止（缺省 0）|
   ## 统一响应
   - `{ "code": 200, "msg": "success", "data": ... }`，HTTP 状态码恒为 200（**Mock 服务除外**，见备注）
   - 错误码：200 成功 / 22 参数错误 / 14 失败 / 34 未登录或过期（前端跳登录）/ 403 无权限
@@ -42,4 +43,5 @@ docs: |-
   ## 备注
   - 契约实现见 backend `internal/dto/dto.go` 与对应 handler。
   - 生成的 `token` 为 32 位十六进制随机串；访问地址为前端路由 `/share/<token>`（免登录只读）。
+    - `allow_export=1` 时，只读分享页提供「导出 Markdown」（整份或当前接口/文档）；缺省/0 不显示导出入口。
     - 权限：需项目 `update` 位（管理员放行）；写操作记操作日志 `分享链接:<备注>`。

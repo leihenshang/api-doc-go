@@ -211,3 +211,113 @@ func TestListShareLinksReveal(t *testing.T) {
 		t.Fatalf("reveal=true 应回原文令牌：want %q got %q", link.Token, revealed[0].Token)
 	}
 }
+
+// TestShareAllowExport 分享链接的导出开关：缺省禁止、显式开启后随 SharePayload 下发、非法值归一为 0。
+func TestShareAllowExport(t *testing.T) {
+	t.Parallel()
+	f := newVarFixture(t)
+	ctx := context.Background()
+
+	// 缺省（不传）：allow_export=0，只读页不应出现导出入口。
+	off, err := f.s.CreateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkReq{ProjectID: f.proj.ID})
+	if err != nil {
+		t.Fatalf("CreateShareLink(默认): %v", err)
+	}
+	if off.AllowExport != 0 {
+		t.Fatalf("缺省应禁止导出，got %d", off.AllowExport)
+	}
+	viewOff, err := f.s.SharePayload(ctx, off.Token)
+	if err != nil {
+		t.Fatalf("SharePayload(off): %v", err)
+	}
+	if viewOff.AllowExport != 0 {
+		t.Fatalf("SharePayload 应回 allow_export=0，got %d", viewOff.AllowExport)
+	}
+
+	// 开启：allow_export=1，随公开数据下发。
+	on, err := f.s.CreateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkReq{ProjectID: f.proj.ID, AllowExport: 1})
+	if err != nil {
+		t.Fatalf("CreateShareLink(开启导出): %v", err)
+	}
+	if on.AllowExport != 1 {
+		t.Fatalf("开启后 allow_export 应为 1，got %d", on.AllowExport)
+	}
+	viewOn, err := f.s.SharePayload(ctx, on.Token)
+	if err != nil {
+		t.Fatalf("SharePayload(on): %v", err)
+	}
+	if viewOn.AllowExport != 1 {
+		t.Fatalf("SharePayload 应回 allow_export=1，got %d", viewOn.AllowExport)
+	}
+
+	// 非法值（非 0/1）归一为 0，不因客户端乱传而打开导出。
+	bad, err := f.s.CreateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkReq{ProjectID: f.proj.ID, AllowExport: 9})
+	if err != nil {
+		t.Fatalf("CreateShareLink(非法值): %v", err)
+	}
+	if bad.AllowExport != 0 {
+		t.Fatalf("非法值应归一为 0，got %d", bad.AllowExport)
+	}
+}
+
+// TestUpdateShareLinkExport 列表内联开关：切换 allow_export 后，SharePayload 同步变化；无权限者不可切换。
+func TestUpdateShareLinkExport(t *testing.T) {
+	t.Parallel()
+	f := newVarFixture(t)
+	ctx := context.Background()
+
+	link, err := f.s.CreateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkReq{ProjectID: f.proj.ID, Remark: "开关"})
+	if err != nil {
+		t.Fatalf("CreateShareLink: %v", err)
+	}
+	if link.AllowExport != 0 {
+		t.Fatalf("缺省应禁止导出，got %d", link.AllowExport)
+	}
+
+	// 打开开关 → 公开数据里 allow_export=1。
+	on, err := f.s.UpdateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkUpdateReq{ID: link.ID, AllowExport: 1})
+	if err != nil {
+		t.Fatalf("UpdateShareLink(开): %v", err)
+	}
+	if on.AllowExport != 1 {
+		t.Fatalf("打开后应为 1，got %d", on.AllowExport)
+	}
+	view, err := f.s.SharePayload(ctx, link.Token)
+	if err != nil {
+		t.Fatalf("SharePayload: %v", err)
+	}
+	if view.AllowExport != 1 {
+		t.Fatalf("公开数据应回 allow_export=1，got %d", view.AllowExport)
+	}
+
+	// 关闭开关 → 恢复 0。
+	off, err := f.s.UpdateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkUpdateReq{ID: link.ID, AllowExport: 0})
+	if err != nil {
+		t.Fatalf("UpdateShareLink(关): %v", err)
+	}
+	if off.AllowExport != 0 {
+		t.Fatalf("关闭后应为 0，got %d", off.AllowExport)
+	}
+	if v2, _ := f.s.SharePayload(ctx, link.Token); v2 == nil || v2.AllowExport != 0 {
+		t.Fatalf("关闭后公开数据应回 allow_export=0")
+	}
+
+	// 非法值归一为 0。
+	if bad, err := f.s.UpdateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkUpdateReq{ID: link.ID, AllowExport: 5}); err != nil || bad.AllowExport != 0 {
+		t.Fatalf("非法值应归一为 0，got %v err=%v", bad, err)
+	}
+
+	// 普通用户（无项目 update 权限）不可切换。
+	outsider, err := f.s.Register(ctx, dto.RegisterReq{Name: "share-plain", Pwd: "p123456", RePwd: "p123456", Email: "share-plain@e.com"})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if _, err := f.s.UpdateShareLink(ctx, outsider.ID, outsider.Type, dto.ShareLinkUpdateReq{ID: link.ID, AllowExport: 1}); err == nil {
+		t.Fatal("无项目更新权限者不应能切换导出开关")
+	}
+
+	// 不存在的链接 id 报错。
+	if _, err := f.s.UpdateShareLink(ctx, f.admin.ID, f.admin.Type, dto.ShareLinkUpdateReq{ID: 999999, AllowExport: 1}); err == nil {
+		t.Fatal("不存在的分享链接应报错")
+	}
+}

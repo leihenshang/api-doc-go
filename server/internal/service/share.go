@@ -23,12 +23,13 @@ type ShareProject struct {
 
 // ShareView 分享只读数据：项目 + 分组 + 接口 + 文档。
 type ShareView struct {
-	Project    ShareProject  `json:"project"`
-	Groups     []model.Group `json:"groups"`
-	Apis       []model.Api   `json:"apis"`
-	Docs       []model.Doc   `json:"docs"`
-	Remark     string        `json:"remark"`
-	ExpireTime *time.Time    `json:"expire_time"`
+	Project     ShareProject  `json:"project"`
+	Groups      []model.Group `json:"groups"`
+	Apis        []model.Api   `json:"apis"`
+	Docs        []model.Doc   `json:"docs"`
+	Remark      string        `json:"remark"`
+	ExpireTime  *time.Time    `json:"expire_time"`
+	AllowExport int8          `json:"allow_export"`
 }
 
 // CreateShareLink 生成分享令牌；expire_days > 0 时按天数设置有效期（0 = 永久）。
@@ -41,10 +42,11 @@ func (s *Service) CreateShareLink(ctx context.Context, userID uint64, typ int8, 
 		return nil, err
 	}
 	link := &model.ShareLink{
-		ProjectID: req.ProjectID,
-		UserID:    userID,
-		Token:     token,
-		Remark:    strings.TrimSpace(req.Remark),
+		ProjectID:   req.ProjectID,
+		UserID:      userID,
+		Token:       token,
+		Remark:      strings.TrimSpace(req.Remark),
+		AllowExport: normalizeAllowExport(req.AllowExport),
 	}
 	if req.ExpireDays > 0 {
 		expire := time.Now().AddDate(0, 0, req.ExpireDays)
@@ -105,6 +107,29 @@ func (s *Service) DeleteShareLink(ctx context.Context, userID uint64, typ int8, 
 	return nil
 }
 
+// UpdateShareLink 更新分享链接的导出开关（列表内联开关直接切换）。
+// 需项目 update 权限；allow_export 仅认 0/1（其余归一为 0）。
+func (s *Service) UpdateShareLink(ctx context.Context, userID uint64, typ int8, req dto.ShareLinkUpdateReq) (*model.ShareLink, error) {
+	link, err := s.repo.ShareLinkByID(ctx, req.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureProjectPermission(ctx, userID, typ, link.ProjectID, model.PermUpdate); err != nil {
+		return nil, err
+	}
+	link.AllowExport = normalizeAllowExport(req.AllowExport)
+	if err := s.repo.UpdateShareLink(ctx, link); err != nil {
+		return nil, err
+	}
+	action := "share-export-off"
+	desc := "禁止导出"
+	if link.AllowExport == 1 {
+		action, desc = "share-export-on", "允许导出"
+	}
+	s.recordOp(ctx, link.ProjectID, userID, link.ID, model.LogObjectProject, action, "分享链接:"+link.Remark+" "+desc)
+	return link, nil
+}
+
 // SharePayload 公开只读数据（免登录）：校验令牌与有效期后返回项目/分组/接口/文档。
 func (s *Service) SharePayload(ctx context.Context, token string) (*ShareView, error) {
 	token = strings.TrimSpace(token)
@@ -138,12 +163,21 @@ func (s *Service) SharePayload(ctx context.Context, token string) (*ShareView, e
 		Project: ShareProject{
 			ID: p.ID, Title: p.Title, Description: p.Description, Version: p.Version,
 		},
-		Groups:     groups,
-		Apis:       apis,
-		Docs:       docs,
-		Remark:     link.Remark,
-		ExpireTime: link.ExpireTime,
+		Groups:      groups,
+		Apis:        apis,
+		Docs:        docs,
+		Remark:      link.Remark,
+		ExpireTime:  link.ExpireTime,
+		AllowExport: link.AllowExport,
 	}, nil
+}
+
+// normalizeAllowExport 导出开关归一化：只接受 0/1（非 1 视为不允许）。
+func normalizeAllowExport(v int8) int8 {
+	if v == 1 {
+		return 1
+	}
+	return 0
 }
 
 // shareToken 生成 16 字节随机令牌（32 位十六进制）。

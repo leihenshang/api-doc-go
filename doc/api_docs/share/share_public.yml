@@ -39,6 +39,7 @@ docs: |-
 
   ## 备注
   - 契约实现见 backend `internal/dto/dto.go` 与对应 handler。
-  - **免登录**：返回 `{ project, groups, apis, docs, remark, expire_time }`，均为未删除数据，不含权限/日志等内部字段。
+  - **免登录**：返回 `{ project, groups, apis, docs, remark, expire_time, allow_export }`，均为未删除数据，不含权限/日志等内部字段。
+    - `allow_export=1` 表示该分享链接允许访客导出 Markdown。
     - 令牌不存在或已失效 → 14；超过 `expire_time` → 14（`分享链接已过期`）。
     - 前端路由 `/share/<token>` 即只读文档站视图（左目录树 + 右接口/文档详情，无任何编辑入口）。

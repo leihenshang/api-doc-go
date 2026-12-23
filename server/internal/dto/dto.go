@@ -300,6 +300,14 @@ type ShareLinkReq struct {
 	ProjectID  uint64 `json:"project_id" binding:"required"`
 	Remark     string `json:"remark"`
 	ExpireDays int    `json:"expire_days"`
+	// AllowExport 是否允许访客在只读分享页导出 Markdown（缺省 0 = 不允许）。
+	AllowExport int8 `json:"allow_export"`
+}
+
+// ShareLinkUpdateReq 更新分享链接：目前仅提供「允许导出」开关（1 允许 / 0 禁止）。
+type ShareLinkUpdateReq struct {
+	ID          uint64 `json:"id" binding:"required"`
+	AllowExport int8   `json:"allow_export"`
 }
 
 // ---- Bug ----

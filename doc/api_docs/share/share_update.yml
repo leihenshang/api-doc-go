@@ -1,0 +1,43 @@
+info:
+  name: 分享链接_更新导出开关
+  type: http
+  seq: 82
+
+http:
+  method: PUT
+  url: "{{host}}/api/share"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 分享链接_更新导出开关
+
+  ## 请求 URI
+  - `/api/share`
+
+  ## 请求方式
+  - PUT
+
+  ## 鉴权
+  - 请求头 `Authorization: Bearer <JWT>`
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |id|是|uint|分享链接 ID|
+  |allow_export|否|int|是否允许访客在只读分享页导出 Markdown：1 允许 / 0 禁止（缺省 0，非法值归一为 0）|
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": ... }`，HTTP 状态码恒为 200（**Mock 服务除外**，见备注）
+  - 错误码：200 成功 / 22 参数错误 / 14 失败 / 34 未登录或过期（前端跳登录）/ 403 无权限
+
+  ## 备注
+  - 需项目 `update` 位（管理员放行）；仅更新导出开关，其余字段（备注/有效期/令牌）不变。
+  - 项目概况「分享链接」列表的「导出 Markdown」开关即调用本接口；写操作记操作日志（`分享链接:<备注> 允许/禁止导出`）。

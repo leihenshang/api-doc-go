@@ -34,6 +34,11 @@ func (r *Repository) ShareLinkByToken(ctx context.Context, token string) (*model
 	return &v, nil
 }
 
+// UpdateShareLink 保存分享链接变更（目前用于切换 allow_export 导出开关）。
+func (r *Repository) UpdateShareLink(ctx context.Context, v *model.ShareLink) error {
+	return gmSave(ctx, r.db, v)
+}
+
 // DocsByProject 取项目下全部未删除文档（分享只读视图用，不分页）。
 func (r *Repository) DocsByProject(ctx context.Context, projectID uint64) ([]model.Doc, error) {
 	var items []model.Doc

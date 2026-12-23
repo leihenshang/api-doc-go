@@ -174,6 +174,8 @@ export interface ShareLink extends BaseEntity {
   token: string
   remark: string
   expire_time: string | null
+  /** 是否允许访客在只读分享页导出 Markdown（1 允许 / 0 禁止）。 */
+  allow_export: number
 }
 
 /** 分享页数据（无权限/日志等内部字段）。 */
@@ -184,6 +186,8 @@ export interface ShareView {
   docs: DocItem[]
   remark: string
   expire_time: string | null
+  /** 是否允许访客在只读分享页导出 Markdown（1 允许 / 0 禁止）。 */
+  allow_export: number
 }
 
 export interface Bug extends BaseEntity {

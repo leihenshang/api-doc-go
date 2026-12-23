@@ -15,6 +15,8 @@ type ShareLink struct {
 	Remark string `gorm:"column:remark;size:200" json:"remark"`
 	// ExpireTime 失效时间，空表示永久有效。
 	ExpireTime *time.Time `gorm:"column:expire_time" json:"expire_time"`
+	// AllowExport 是否允许访客在只读分享页导出 Markdown（1 允许 / 0 禁止，缺省 0）。
+	AllowExport int8 `gorm:"column:allow_export;not null;default:0" json:"allow_export"`
 }
 
 // TableName 指定表名。
