@@ -273,19 +273,17 @@ onMounted(load)
 </template>
 
 <style scoped>
-/* 链接列：地址文本 + 行内图标按钮（眼睛显隐 / 复制）；沿用 TokenPanel 的「inline-block 截断 + 图标按钮」写法，
-   不动 <td> 的 display（给 td 设 flex 会脱离表格布局、列宽错乱）。 */
+/* 链接列：地址文本 + 行内图标按钮（眼睛显隐 / 复制）。
+   长 URL 折行而不是省略（break-all 让无空格的 / ? & 处也能断行），图标按钮跟在文本后面。 */
 .link-cell {
     max-width: 460px;
-    white-space: nowrap;
+    white-space: normal;
 }
 
 .link-text {
-    display: inline-block;
-    max-width: 360px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: inline;
+    overflow-wrap: anywhere;
+    word-break: break-all;
     vertical-align: middle;
 }
 
