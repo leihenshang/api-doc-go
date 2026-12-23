@@ -6,8 +6,9 @@ import { useProjectStore } from '@/stores/project'
 import { ErrCode } from '@/types/api'
 import type { ShareLink } from '@/types/entities'
 import { fmtTime } from '@/utils/format'
+import { CopyOutline, EyeOffOutline, EyeOutline } from '@vicons/ionicons5'
 import {
-    NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NModal, NSpin, NSwitch, NTable,
+    NButton, NCard, NForm, NFormItem, NIcon, NInput, NInputNumber, NModal, NSpin, NSwitch, NTable,
     useDialog, useMessage,
 } from 'naive-ui'
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -23,6 +24,10 @@ const loading = ref(false)
 const show = ref(false)
 const saving = ref(false)
 const form = reactive({ remark: '', expireDays: 7, allowExport: false })
+
+/** 明文链接会话缓存（id → 完整 URL）：点眼睛按需拉取，行内复制/查看共用；不落 localStorage。 */
+const plainCache = ref<Record<number, string>>({})
+const revealingId = ref(0)
 
 const canManage = computed(() => project.can(4))
 
@@ -51,12 +56,44 @@ function expireText(link: ShareLink): string {
     return `${fmtTime(link.expire_time)}${expired(link) ? '（已过期）' : ''}`
 }
 
+/** 已缓存明文时直接用，否则为掩码展示（列表令牌默认脱敏，如 e2e0e0****）。 */
+function plainOf(link: ShareLink): string {
+    return plainCache.value[link.id] ?? ''
+}
+
+/** 列表单元格展示的链接：已点开眼睛则显示完整 URL，否则显示掩码。 */
+function shownURL(link: ShareLink): string {
+    return plainOf(link) || shareURL(link)
+}
+
 /** 复制用的完整地址：列表里的令牌是掩码（如 e2e0e0****），必须向服务端要一次原文。 */
 async function fullShareURL(link: ShareLink): Promise<string> {
+    if (plainOf(link)) return plainOf(link)
     if (!link.token.includes('*')) return shareURL(link)
     const res = await listShareLinks(props.projectId, true)
     const hit = res.code === ErrCode.Success && res.data ? res.data.find((x) => x.id === link.id) : undefined
     return hit ? `${location.origin}/share/${hit.token}` : ''
+}
+
+/** 眼睛切换：缓存里有则隐藏，否则向服务端要一次明文原链接（供手动全选复制）。 */
+async function toggleReveal(link: ShareLink): Promise<void> {
+    if (revealingId.value) return
+    if (plainOf(link)) {
+        const next = { ...plainCache.value }
+        delete next[link.id]
+        plainCache.value = next
+        return
+    }
+    revealingId.value = link.id
+    try {
+        const url = await fullShareURL(link)
+        if (url) plainCache.value = { ...plainCache.value, [link.id]: url }
+        else message.error('获取分享链接失败，请刷新后重试')
+    } catch {
+        message.error('获取分享链接失败，请刷新后重试')
+    } finally {
+        revealingId.value = 0
+    }
 }
 
 async function copy(link: ShareLink): Promise<void> {
@@ -165,7 +202,31 @@ onMounted(load)
                 <tbody>
                     <tr v-for="s in rows" :key="s.id">
                         <td>{{ s.remark || '—' }}</td>
-                        <td class="row-mono ellipsis" :title="shareURL(s)">{{ shareURL(s) }}</td>
+                        <td class="link-cell">
+                            <span class="link-text row-mono" :title="shownURL(s)">{{ shownURL(s) }}</span>
+                            <n-button
+                                text
+                                size="small"
+                                class="icon-btn"
+                                :loading="revealingId === s.id"
+                                :aria-label="plainOf(s) ? '隐藏链接' : '显示链接'"
+                                :title="plainOf(s) ? '隐藏链接' : '显示完整链接'"
+                                @click="toggleReveal(s)"
+                            >
+                                <n-icon :component="plainOf(s) ? EyeOffOutline : EyeOutline" :size="15" />
+                            </n-button>
+                            <n-button
+                                text
+                                size="small"
+                                class="icon-btn"
+                                data-testid="share.copy"
+                                aria-label="复制链接"
+                                title="复制链接"
+                                @click="copy(s)"
+                            >
+                                <n-icon :component="CopyOutline" :size="15" />
+                            </n-button>
+                        </td>
                         <td :class="expired(s) ? 'err' : 'muted'">{{ expireText(s) }}</td>
                         <td class="col-center">
                             <n-switch
@@ -179,7 +240,6 @@ onMounted(load)
                         <td class="muted nowrap">{{ fmtTime(s.create_time) }}</td>
                         <td class="col-center">
                             <div class="row-actions">
-                                <n-button text size="small" data-testid="share.copy" @click="copy(s)">复制</n-button>
                                 <n-button v-if="canManage" text type="error" size="small" @click="remove(s)">失效</n-button>
                             </div>
                         </td>
@@ -213,6 +273,28 @@ onMounted(load)
 </template>
 
 <style scoped>
+/* 链接列：地址文本 + 行内图标按钮（眼睛显隐 / 复制）；沿用 TokenPanel 的「inline-block 截断 + 图标按钮」写法，
+   不动 <td> 的 display（给 td 设 flex 会脱离表格布局、列宽错乱）。 */
+.link-cell {
+    max-width: 460px;
+    white-space: nowrap;
+}
+
+.link-text {
+    display: inline-block;
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.icon-btn {
+    margin-left: 4px;
+    padding: 0;
+    vertical-align: middle;
+}
+
 /* 开关与操作列在表格中居中（表头与单元格一致） */
 .col-center {
     text-align: center;
