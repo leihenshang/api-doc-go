@@ -34,13 +34,13 @@ docs: |-
   |:--|:--|:--|:--|
   |project_id|是|uint|项目 ID|
   |api_id|是|uint|接口 ID（取其请求变量）|
-  |env_id|否|uint|当前环境（0 = 未选环境，仅通用与全局参与）|
+  |env_id|否|uint|当前环境（0 = 未选环境，仅通用/分组/请求参与）|
   ## 统一响应
   - `{ "code": 200, "msg": "success", "data": ... }`，HTTP 状态码恒为 200
   - 错误码：200 成功 / 22 参数错误 / 14 失败 / 34 未登录或过期（前端跳登录）/ 403 无权限
 
   ## 备注
   - 契约实现见 backend `internal/dto/dto.go` 与对应 handler。
-  - 返回 `data: [{ ...变量字段..., source: request|project|global }]`：**同名只返回最高优先级的一条**。
+  - 返回 `data: [{ ...变量字段..., source: request|folder|project }]`：**同名只返回最高优先级的一条**（请求 > 分组（近者优先）> 通用 > 当前环境）。
     - 停用（enabled=0）与绑定其它环境的项目变量不参与；未命中即「未定义」（前端黄色告警）。
     - 敏感值返回掩码；`has_value=false` 表示「已定义但值为空」（前端中性提示，替换为空串）。

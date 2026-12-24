@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// 变量：项目级环境管理 + 两级变量（请求级/项目级）维护。
-// 项目变量按环境取值（通用 env_id=0 为兜底）；请求变量仅对所属接口生效；变量只在项目内生效（应用级全局变量已移除）。
-import { listApis } from '@/api/content'
+// 变量：项目级环境管理 + 三级变量（请求级/项目级/分组级）维护。
+// 解析优先级：请求 > 分组（近者优先）> 项目通用（env_id=0）> 当前环境；变量只在项目内生效（应用级全局变量已移除）。
+import { listApis, listGroups } from '@/api/content'
 import {
     createVariable, createVariableEnv, deleteVariable, deleteVariableEnv, listVariableEnvs,
     listVariables, setDefaultVariableEnv, updateVariable, updateVariableEnv, variableEnvRefs,
@@ -12,15 +12,15 @@ import { useProjectStore } from '@/stores/project'
 import { useVariableStore } from '@/stores/variable'
 import { useI18n } from 'vue-i18n'
 import { ErrCode } from '@/types/api'
-import type { ApiDoc, Variable, VariableEnv } from '@/types/entities'
+import type { ApiDoc, Group, Variable, VariableEnv } from '@/types/entities'
 import {
     NButton, NCard, NCheckbox, NEmpty, NForm, NFormItem, NInput, NInputNumber, NModal, NSelect,
     NSpin, NTable, NTag, useDialog, useMessage,
 } from 'naive-ui'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 
-/** 变量作用域：1 请求级（API）/ 2 项目级。 */
-const Scope = { Request: 1, Project: 2 } as const
+/** 变量作用域：1 请求级（API）/ 2 项目级（env_id=0 通用、>0 环境）/ 3 分组级（目录分组）。 */
+const Scope = { Request: 1, Project: 2, Folder: 3 } as const
 
 /** 变量名规则与后端一致：字母/下划线开头，仅含字母数字下划线，最长 64 位。 */
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
@@ -39,12 +39,14 @@ const envs = ref<VariableEnv[]>([])
 const envCounts = ref<Record<number, number>>({})
 const rows = ref<Variable[]>([])
 const apis = ref<ApiDoc[]>([])
+const groups = ref<Group[]>([])
 const loading = ref(false)
 
-// 筛选：作用域 / 环境（'all' 全部、'common' 通用、数字=某环境）/ 接口 / 关键词
+// 筛选：作用域 / 环境（'all' 全部、'common' 通用、数字=某环境）/ 接口 / 分组（0 全部）/ 关键词
 const filterScope = ref<number>(Scope.Project)
 const filterEnv = ref<string | number>('all')
 const filterApiId = ref(0)
+const filterGroup = ref(0)
 const keyword = ref('')
 
 const pageNum = ref(1)
@@ -58,6 +60,7 @@ const canCreateHere = computed(() => canCreate.value)
 
 const scopeOptions = [
     { label: t('variable.scopeProject'), value: Scope.Project },
+    { label: t('variable.scopeFolder'), value: Scope.Folder },
     { label: t('variable.scopeRequest'), value: Scope.Request },
 ]
 const envFilterOptions = computed(() => [
@@ -72,6 +75,11 @@ const varEnvOptions = computed(() => [
 const apiOptions = computed(() => [
     { label: t('variable.apiAll'), value: 0 },
     ...apis.value.map((a) => ({ label: `${a.http_method_type} ${a.api_name}`, value: a.id })),
+])
+const groupOptions = computed(() => groups.value.map((g) => ({ label: g.title, value: g.id })))
+const groupFilterOptions = computed(() => [
+    { label: t('variable.groupAll'), value: 0 },
+    ...groupOptions.value,
 ])
 
 // ---- 环境弹窗 ----
@@ -91,13 +99,20 @@ const varForm = reactive({
     description: '',
     env_id: 0,
     api_id: 0,
+    group_id: 0,
     is_secret: false,
     enabled: true,
 })
 
 function scopeText(scope: number): string {
     if (scope === Scope.Request) return t('variable.scopeRequest')
+    if (scope === Scope.Folder) return t('variable.scopeFolder')
     return t('variable.scopeProject')
+}
+
+function groupName(groupId: number): string {
+    const hit = groups.value.find((g) => g.id === groupId)
+    return hit ? hit.title : `#${groupId}`
 }
 
 function envName(envId: number): string {
@@ -110,9 +125,10 @@ function apiName(apiId: number): string {
     return hit ? hit.api_name : `#${apiId}`
 }
 
-/** 归属列：请求变量显示接口，项目变量显示环境。 */
+/** 归属列：请求变量显示接口，项目变量显示环境，分组变量显示所属分组。 */
 function ownerText(v: Variable): string {
     if (v.scope === Scope.Request) return apiName(v.api_id)
+    if (v.scope === Scope.Folder) return groupName(v.group_id)
     return envName(v.env_id)
 }
 
@@ -144,14 +160,23 @@ async function loadApis(): Promise<void> {
     apis.value = res.code === ErrCode.Success && res.data ? res.data.items : []
 }
 
+async function loadGroups(): Promise<void> {
+    // 只列接口目录（type=1）：分组变量只对接口请求生效，文档目录不参与解析。
+    const res = await listGroups(projectId.value, 1)
+    groups.value = res.code === ErrCode.Success && res.data ? res.data : []
+}
+
 async function load(): Promise<void> {
     loading.value = true
     try {
         const res = await listVariables({
             project_id: projectId.value,
             scope: filterScope.value,
-            api_id: filterApiId.value || undefined,
-            env_id: filterEnv.value === 'all' ? undefined : filterEnv.value === 'common' ? 0 : Number(filterEnv.value),
+            api_id: filterScope.value === Scope.Request ? filterApiId.value || undefined : undefined,
+            env_id: filterScope.value !== Scope.Project
+                ? undefined
+                : filterEnv.value === 'all' ? undefined : filterEnv.value === 'common' ? 0 : Number(filterEnv.value),
+            group_id: filterScope.value === Scope.Folder && filterGroup.value ? filterGroup.value : undefined,
             keyword: keyword.value.trim() || undefined,
         })
         rows.value = res.code === ErrCode.Success && res.data ? res.data : []
@@ -163,7 +188,7 @@ async function load(): Promise<void> {
 /** 变量/环境变更后：清掉详情页与左树的解析缓存，并刷新共享环境列表（当前环境被删时自动回落默认）。 */
 async function reloadAll(): Promise<void> {
     variableStore.invalidate(projectId.value)
-    await Promise.all([loadEnvs(), loadEnvCounts(), load(), variableStore.loadEnvs(projectId.value, true)])
+    await Promise.all([loadEnvs(), loadEnvCounts(), load(), loadGroups(), variableStore.loadEnvs(projectId.value, true)])
 }
 
 let keywordTimer: ReturnType<typeof setTimeout> | undefined
@@ -175,7 +200,7 @@ watch(keyword, () => {
     }, 300)
 })
 
-watch([filterScope, filterEnv, filterApiId], () => {
+watch([filterScope, filterEnv, filterApiId, filterGroup], () => {
     pageNum.value = 1
     if (filterScope.value === Scope.Request) void loadApis()
     void load()
@@ -282,7 +307,9 @@ function toggleEnvFilter(env: VariableEnv): void {
 function openCreate(): void {
     varEditId.value = 0
     varStamp.value = ''
-    const scope = filterScope.value === Scope.Request ? Scope.Request : Scope.Project
+    const scope = filterScope.value === Scope.Request
+        ? Scope.Request
+        : filterScope.value === Scope.Folder ? Scope.Folder : Scope.Project
     const defaultEnv = envs.value.find((e) => e.is_default === 1)?.id ?? envs.value[0]?.id ?? 0
     Object.assign(varForm, {
         scope,
@@ -291,6 +318,7 @@ function openCreate(): void {
         description: '',
         env_id: filterEnv.value === 'common' ? 0 : typeof filterEnv.value === 'number' ? filterEnv.value : defaultEnv,
         api_id: scope === Scope.Request ? filterApiId.value : 0,
+        group_id: scope === Scope.Folder ? (filterGroup.value || groups.value[0]?.id || 0) : 0,
         is_secret: false,
         enabled: true,
     })
@@ -313,6 +341,7 @@ async function fetchPlainValue(row: Variable): Promise<string> {
 
 async function openEdit(row: Variable): Promise<void> {
     if (row.scope === Scope.Request) await loadApis()
+    if (row.scope === Scope.Folder && !groups.value.length) await loadGroups()
     const value = await fetchPlainValue(row)
     varEditId.value = row.id
     // 乐观锁：保存时回传载入时间，服务端据此判断是否被他人改过。
@@ -324,6 +353,7 @@ async function openEdit(row: Variable): Promise<void> {
         description: row.description,
         env_id: row.env_id,
         api_id: row.api_id,
+        group_id: row.group_id,
         is_secret: row.is_secret === 1,
         enabled: row.enabled === 1,
     })
@@ -340,15 +370,20 @@ async function submitVar(): Promise<void> {
         message.warning(t('variable.requestRequired'))
         return
     }
+    if (varForm.scope === Scope.Folder && !varForm.group_id) {
+        message.warning(t('variable.groupRequired'))
+        return
+    }
     const payload = {
         scope: varForm.scope,
         project_id: projectId.value,
         api_id: varForm.scope === Scope.Request ? varForm.api_id : 0,
         env_id: varForm.scope === Scope.Project ? varForm.env_id : 0,
+        group_id: varForm.scope === Scope.Folder ? varForm.group_id : 0,
         name,
         value: varForm.value,
         description: varForm.description,
-        is_secret: varForm.is_secret ? 1 : 0,
+        is_secret: varForm.scope === Scope.Folder ? 0 : varForm.is_secret ? 1 : 0,
         enabled: varForm.enabled ? 1 : 0,
     }
     const res = varEditId.value
@@ -431,7 +466,8 @@ function removeVar(row: Variable): void {
         <n-card :bordered="true" class="table-card" content-style="padding: 0">
             <div class="filter">
                 <n-select v-model:value="filterScope" :options="scopeOptions" class="f-scope" />
-                <n-select v-model:value="filterEnv" :options="envFilterOptions" class="f-env" />
+                <n-select v-if="filterScope === Scope.Project" v-model:value="filterEnv" :options="envFilterOptions" class="f-env" />
+                <n-select v-if="filterScope === Scope.Folder" v-model:value="filterGroup" :options="groupFilterOptions" class="f-env" />
                 <n-select v-if="filterScope === Scope.Request" v-model:value="filterApiId" :options="apiOptions" class="f-api" />
                 <n-input v-model:value="keyword" :placeholder="t('variable.searchPlaceholder')" clearable class="search" />
             </div>
@@ -488,6 +524,10 @@ function removeVar(row: Variable): void {
                 <n-form-item v-if="varForm.scope === Scope.Project" :label="t('variable.envField')">
                     <n-select v-model:value="varForm.env_id" :options="varEnvOptions" />
                 </n-form-item>
+                <n-form-item v-if="varForm.scope === Scope.Folder" :label="t('variable.groupField')">
+                    <n-select v-model:value="varForm.group_id" :options="groupOptions" filterable
+                        :placeholder="t('variable.groupPlaceholder')" />
+                </n-form-item>
                 <n-form-item :label="t('varForm.name')">
                     <n-input v-model:value="varForm.name" :placeholder="t('varForm.namePlaceholder')" />
                 </n-form-item>
@@ -499,7 +539,7 @@ function removeVar(row: Variable): void {
                 </n-form-item>
                 <n-form-item :label="t('variable.options')">
                     <div class="opts">
-                        <n-checkbox v-model:checked="varForm.is_secret">{{ t('varForm.secret') }}</n-checkbox>
+                        <n-checkbox v-model:checked="varForm.is_secret" :disabled="varForm.scope === Scope.Folder">{{ t('varForm.secret') }}</n-checkbox>
                         <n-checkbox v-model:checked="varForm.enabled">{{ t('varForm.enable') }}</n-checkbox>
                     </div>
                 </n-form-item>

@@ -13,7 +13,7 @@ export interface VarSegment {
   name?: string
   /** 解析出的取值（敏感值为掩码，未定义时不填）。 */
   value?: string
-  /** 生效来源：request / project。 */
+  /** 生效来源：request / folder / project。 */
   source?: string
   state?: VarState
 }
@@ -46,6 +46,7 @@ export function splitVarSegments(text: string, map: Record<string, ResolveItem> 
 /** 变量来源的显示名（用于 tooltip，随界面语言切换）。 */
 export function sourceLabel(source?: string): string {
   if (source === 'request') return translate('varSource.request')
+  if (source === 'folder') return translate('varSource.folder')
   if (source === 'project') return translate('varSource.project')
   return translate('varSource.undefined')
 }

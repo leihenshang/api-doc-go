@@ -1,6 +1,6 @@
-// 变量与环境：两级变量（请求级 API / 项目级）+ 项目级环境。
-// 解析优先级：请求级 > 项目级(当前环境) > 项目级(通用 env_id=0)。
-// 应用级「全局变量」（原 scope=3）已移除：变量只在项目内生效。
+// 变量与环境：三级变量（请求级 API / 项目级 / 分组级）+ 项目级环境。
+// 解析优先级（与客户端 mygo 一致）：请求级 > 分组级(近者优先) > 项目级(通用 env_id=0) > 项目级(当前环境)。
+// 应用级「全局变量」（原 scope=3）已移除：变量只在项目内生效；分组变量复用 scope=3 + group_id。
 // 敏感值（is_secret=1）明文入库，仅对外脱敏：列表与解析只回掩码，
 // 编辑回显需显式 with_value=1 且具备写权限（并写操作日志）。详见 doc/变量与环境功能规划.md。
 package service
@@ -30,6 +30,7 @@ const varMaskedValue = varx.MaskedValue
 const (
 	varSourceRequest = "request"
 	varSourceProject = "project"
+	varSourceFolder  = "folder"
 )
 
 // maxSummaryApiIDs 单次批量徽标查询的接口数上限（超出由前端分批）。
@@ -42,6 +43,7 @@ type VarView struct {
 	ProjectID   uint64    `json:"project_id"`
 	ApiID       uint64    `json:"api_id"`
 	EnvID       uint64    `json:"env_id"`
+	GroupID     uint64    `json:"group_id"`
 	Name        string    `json:"name"`
 	Value       string    `json:"value"`
 	Description string    `json:"description"`
@@ -125,7 +127,7 @@ func (s *Service) ListVariables(ctx context.Context, userID uint64, typ int8, q 
 		return nil, err
 	}
 	items, err := s.repo.ListVariables(ctx, repository.VariableFilter{
-		ProjectID: q.ProjectID, Scope: q.Scope, ApiID: q.ApiID, EnvID: q.EnvID, Keyword: q.Keyword,
+		ProjectID: q.ProjectID, Scope: q.Scope, ApiID: q.ApiID, EnvID: q.EnvID, GroupID: q.GroupID, Keyword: q.Keyword,
 	})
 	if err != nil {
 		return nil, err
@@ -171,6 +173,9 @@ func (s *Service) UpdateVariable(ctx context.Context, userID uint64, typ int8, r
 	}
 	if req.ApiID == 0 {
 		req.ApiID = old.ApiID
+	}
+	if req.GroupID == 0 {
+		req.GroupID = old.GroupID
 	}
 	next, err := s.normalizeVariable(ctx, req, old.ID)
 	if err != nil {
@@ -222,7 +227,7 @@ func (s *Service) DeleteVariable(ctx context.Context, userID uint64, typ int8, i
 
 // normalizeVariable 校验并组装变量实体：作用域归属、名称规则、同层同环境唯一。
 func (s *Service) normalizeVariable(ctx context.Context, req dto.VariableReq, excludeID uint64) (*model.Variable, error) {
-	if req.Scope != model.VarScopeRequest && req.Scope != model.VarScopeProject {
+	if req.Scope != model.VarScopeRequest && req.Scope != model.VarScopeProject && req.Scope != model.VarScopeFolder {
 		return nil, newBiz(errcode.CodeParamError, "变量作用域不合法")
 	}
 	name := strings.TrimSpace(req.Name)
@@ -271,8 +276,26 @@ func (s *Service) normalizeVariable(ctx context.Context, req dto.VariableReq, ex
 			}
 			v.EnvID = req.EnvID
 		}
+	case model.VarScopeFolder:
+		if req.ProjectID == 0 || req.GroupID == 0 {
+			return nil, newBiz(errcode.CodeParamError, "分组变量必须指定所属分组")
+		}
+		if req.IsSecret == model.VarSecret {
+			return nil, newBiz(errcode.CodeParamError, "分组变量暂不支持敏感值")
+		}
+		g, err := s.repo.GetGroup(ctx, req.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		if g.ProjectID != req.ProjectID {
+			return nil, newBiz(errcode.CodeParamError, "分组不属于该项目")
+		}
+		if g.Type != model.GroupTypeAPI {
+			return nil, newBiz(errcode.CodeParamError, "分组变量只能挂在接口目录下")
+		}
+		v.ProjectID, v.GroupID = req.ProjectID, req.GroupID
 	}
-	taken, err := s.repo.VariableTaken(ctx, v.Scope, v.ProjectID, v.ApiID, v.EnvID, v.Name, excludeID)
+	taken, err := s.repo.VariableTaken(ctx, v.Scope, v.ProjectID, v.ApiID, v.EnvID, v.GroupID, v.Name, excludeID)
 	if err != nil {
 		return nil, err
 	}

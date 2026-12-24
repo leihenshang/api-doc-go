@@ -208,12 +208,14 @@ export interface VariableEnv extends BaseEntity {
   priority: number
 }
 
-/** 变量（两级共用）：scope 1 请求级 / 2 项目级（应用级全局变量已移除）。 */
+/** 变量（三级共用）：scope 1 请求级 / 2 项目级（env_id=0 通用、>0 环境）/ 3 分组级（group_id）。 */
 export interface Variable extends BaseEntity {
   scope: number
   project_id: number
   api_id: number
   env_id: number
+  /** 仅分组变量（scope=3）非 0：所属目录分组 id。 */
+  group_id: number
   name: string
   /** 敏感值（is_secret=1）在列表与解析结果中为掩码。 */
   value: string
@@ -226,7 +228,7 @@ export interface Variable extends BaseEntity {
 
 /** 解析结果项：变量 + 生效来源。 */
 export interface ResolveItem extends Variable {
-  source: 'request' | 'project'
+  source: 'request' | 'project' | 'folder'
 }
 
 /** 接口列表的变量徽标统计。 */

@@ -98,8 +98,8 @@ func resolveValue(items []ResolveItem, name string) (string, string, bool) {
 	return "", "", false
 }
 
-// TestVariableResolvePrecedence 覆盖三层优先级与环境隔离：
-// 请求级 > 项目级(当前环境) > 项目级(通用)；绑定其它环境的变量不参与解析。
+// TestVariableResolvePrecedence 覆盖优先级与环境隔离（与客户端 mygo 一致）：
+// 请求级 > 项目级(通用 env_id=0) > 项目级(当前环境)；绑定其它环境的变量不参与解析。
 func TestVariableResolvePrecedence(t *testing.T) {
 	t.Parallel()
 	f := newVarFixture(t)
@@ -110,8 +110,10 @@ func TestVariableResolvePrecedence(t *testing.T) {
 	reqVar := f.newVar(t, dto.VariableReq{Scope: model.VarScopeRequest, ProjectID: f.proj.ID, ApiID: api.ID, Name: "token", Value: strPtr("request")})
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, Name: "host", Value: strPtr("common-host")})
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, EnvID: f.test.ID, Name: "host", Value: strPtr("test-host")})
+	// 只有环境里才有的名字：没有通用变量可覆盖，环境值生效。
+	f.newVar(t, dto.VariableReq{Scope: model.VarScopeProject, ProjectID: f.proj.ID, EnvID: f.dev.ID, Name: "onlyEnv", Value: strPtr("dev-only")})
 
-	// dev 环境：token 取请求级，host 回落通用。
+	// dev 环境：token 取请求级；host 同时有通用与 test 环境值，通用胜出（通用 > 环境）。
 	items, err := f.s.ResolveVariables(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, api.ID, f.dev.ID)
 	if err != nil {
 		t.Fatalf("ResolveVariables: %v", err)
@@ -119,11 +121,14 @@ func TestVariableResolvePrecedence(t *testing.T) {
 	if v, src, ok := resolveValue(items, "token"); !ok || v != "request" || src != varSourceRequest {
 		t.Fatalf("dev 环境 token 应取请求级，got %q/%q ok=%v", v, src, ok)
 	}
-	if v, src, _ := resolveValue(items, "host"); v != "common-host" || src != varSourceProject {
-		t.Fatalf("dev 环境 host 应回落通用，got %q/%q", v, src)
+	if v, _, _ := resolveValue(items, "host"); v != "common-host" {
+		t.Fatalf("dev 环境 host 应取通用值 common-host，got %q", v)
+	}
+	if v, src, _ := resolveValue(items, "onlyEnv"); v != "dev-only" || src != varSourceProject {
+		t.Fatalf("dev 环境 onlyEnv 应取环境值 dev-only，got %q/%q", v, src)
 	}
 
-	// 删除请求级后：token 取项目级(dev)。
+	// 删除请求级后：token 取项目级(通用)，而不是 dev 环境值。
 	if err := f.s.DeleteVariable(f.ctx, f.admin.ID, f.admin.Type, reqVar.ID); err != nil {
 		t.Fatalf("DeleteVariable: %v", err)
 	}
@@ -131,11 +136,14 @@ func TestVariableResolvePrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveVariables: %v", err)
 	}
-	if v, _, _ := resolveValue(items, "token"); v != "dev" {
-		t.Fatalf("dev 环境 token 应为 dev，got %q", v)
+	if v, _, _ := resolveValue(items, "token"); v != "common" {
+		t.Fatalf("dev 环境 token 应取通用值 common，got %q", v)
+	}
+	if v, _, _ := resolveValue(items, "onlyEnv"); v != "dev-only" {
+		t.Fatalf("dev 环境 onlyEnv 丢失，got %q", v)
 	}
 
-	// test 环境：token 回落到通用，host 取 test，dev 专属值不参与。
+	// test 环境：token 取通用；host 也取通用（通用压过 test 环境值）；dev 专属值不参与。
 	items, err = f.s.ResolveVariables(f.ctx, f.admin.ID, f.admin.Type, f.proj.ID, api.ID, f.test.ID)
 	if err != nil {
 		t.Fatalf("ResolveVariables: %v", err)
@@ -143,8 +151,11 @@ func TestVariableResolvePrecedence(t *testing.T) {
 	if v, _, _ := resolveValue(items, "token"); v != "common" {
 		t.Fatalf("test 环境 token 应为通用值 common，got %q", v)
 	}
-	if v, _, _ := resolveValue(items, "host"); v != "test-host" {
-		t.Fatalf("test 环境 host 应为 test-host，got %q", v)
+	if v, _, _ := resolveValue(items, "host"); v != "common-host" {
+		t.Fatalf("test 环境 host 应取通用值 common-host，got %q", v)
+	}
+	if v, _, ok := resolveValue(items, "onlyEnv"); ok {
+		t.Fatalf("test 环境不应看到 dev 专属变量 onlyEnv，got %q", v)
 	}
 }
 

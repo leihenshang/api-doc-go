@@ -405,6 +405,9 @@ func (s *Service) snapshotRows(ctx context.Context, projectID uint64, sl *snapsh
 		if v.EnvID > 0 {
 			envIDs = append(envIDs, v.EnvID)
 		}
+		if v.Scope == model.VarScopeFolder && v.GroupID > 0 {
+			groupIDs = append(groupIDs, v.GroupID)
+		}
 	}
 	groupUID, err := s.repo.GroupExtUIDMap(ctx, groupIDs)
 	if err != nil {
@@ -461,7 +464,7 @@ func (s *Service) snapshotRows(ctx context.Context, projectID uint64, sl *snapsh
 		appendItem(model.SyncTypeVarEnv, ev.ExtUID, ev.LastChangeID, p)
 	}
 	for _, v := range sl.vars {
-		p := s.varSyncPayloadWith(&v, envUID, reveal)
+		p := s.varSyncPayloadWith(&v, envUID, groupUID, reveal)
 		p.Deleted = v.IsDeleted == model.IsDeletedYes
 		appendItem(model.SyncTypeVariable, v.ExtUID, v.LastChangeID, p)
 	}

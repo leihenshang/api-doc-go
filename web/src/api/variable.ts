@@ -44,6 +44,8 @@ export interface VariablePayload {
   project_id?: number
   api_id?: number
   env_id?: number
+  /** 仅分组变量（scope=3）必填。 */
+  group_id?: number
   name: string
   /** 缺省表示不修改原值（仅更新场景有意义）。 */
   value?: string
@@ -70,6 +72,8 @@ export function listVariables(params: {
   api_id?: number
   /** 0 = 仅通用变量；不传 = 不按环境筛选。 */
   env_id?: number
+  /** 仅分组变量（scope=3）按分组筛选；不传 = 不按分组筛选。 */
+  group_id?: number
   keyword?: string
   with_value?: number
 }): Promise<ApiResponse<Variable[]>> {

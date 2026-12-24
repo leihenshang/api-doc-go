@@ -1,14 +1,16 @@
 package service
 
 // 变量解析与汇总（P2-14：从 variable.go 拆出）。
-// 规则唯一真源是 share/varx；这里只负责把 DB 里的变量拼成它的输入表。
+// 优先级：请求级 > 分组级（近者优先）> 项目级(通用) > 项目级(当前环境)，见 variable_view.go varRank。
 
 import (
 	"context"
+	"errors"
 	"sort"
 
 	"apidoc/internal/model"
 	"apidoc/internal/pkg/errcode"
+	"apidoc/internal/repository"
 
 	"github.com/leihenshang/api-doc-go-share/varx"
 )
@@ -26,9 +28,13 @@ func (s *Service) ResolveVariables(ctx context.Context, userID uint64, typ int8,
 	if err != nil {
 		return nil, err
 	}
+	folderDepth, err := s.folderDepthForAPI(ctx, projectID, apiID)
+	if err != nil {
+		return nil, err
+	}
 	best := map[string]resolvedVar{}
 	for _, v := range vars {
-		rank, ok := varRank(v, envID)
+		rank, ok := varRank(v, envID, folderDepth)
 		if !ok {
 			continue
 		}
@@ -73,8 +79,13 @@ func (s *Service) SummarizeVariables(ctx context.Context, userID uint64, typ int
 	if err != nil {
 		return nil, err
 	}
-	// 共享层（项目级 + 全局）对所有接口一致；请求级按接口归组。
+	groups, err := s.repo.ListGroups(ctx, projectID, -1)
+	if err != nil {
+		return nil, err
+	}
+	// 共享层：项目级对所有接口一致；分组级只对该接口所在分组的祖先链生效；请求级按接口归组。
 	shared := map[string]struct{}{}
+	byGroup := map[uint64]map[string]struct{}{}
 	byAPI := map[uint64]map[string]struct{}{}
 	for _, v := range vars {
 		if v.Enabled != model.VarEnabled {
@@ -87,12 +98,20 @@ func (s *Service) SummarizeVariables(ctx context.Context, userID uint64, typ int
 			byAPI[v.ApiID][v.Name] = struct{}{}
 			continue
 		}
-		if _, ok := varRank(v, envID); ok {
+		if v.Scope == model.VarScopeFolder {
+			if byGroup[v.GroupID] == nil {
+				byGroup[v.GroupID] = map[string]struct{}{}
+			}
+			byGroup[v.GroupID][v.Name] = struct{}{}
+			continue
+		}
+		if _, ok := varRank(v, envID, nil); ok {
 			shared[v.Name] = struct{}{}
 		}
 	}
 	for _, a := range apis {
 		reqVars := byAPI[a.ID]
+		depth := folderChainDepth(groups, a.GroupID)
 		defined := make([]string, 0, len(reqVars))
 		for name := range reqVars {
 			defined = append(defined, name)
@@ -104,6 +123,9 @@ func (s *Service) SummarizeVariables(ctx context.Context, userID uint64, typ int
 				continue
 			}
 			if _, ok := shared[name]; ok {
+				continue
+			}
+			if folderVarCovers(byGroup, depth, name) {
 				continue
 			}
 			undefined = append(undefined, name)
@@ -129,6 +151,10 @@ func (s *Service) resolveTable(ctx context.Context, projectID, apiID, envID uint
 	if err != nil {
 		return nil, err
 	}
+	folderDepth, err := s.folderDepthForAPI(ctx, projectID, apiID)
+	if err != nil {
+		return nil, err
+	}
 	best := map[string]resolvedVar{}
 	for _, v := range vars {
 		if isEncryptedValue(v.Value) {
@@ -137,7 +163,7 @@ func (s *Service) resolveTable(ctx context.Context, projectID, apiID, envID uint
 		if !includeSecret && v.IsSecret == 1 {
 			continue // 免鉴权/低权限路径：明文 secret 不参与渲染
 		}
-		rank, ok := varRank(v, envID)
+		rank, ok := varRank(v, envID, folderDepth)
 		if !ok {
 			continue
 		}
@@ -188,4 +214,67 @@ func referencedSecretVars(texts []string, table map[string]model.Variable) []str
 		}
 	}
 	return out
+}
+
+// folderChainDepth 返回某分组及其祖先分组的深度表：接口所在分组 depth=0，父分组 1，以此类推。
+// 用于分组变量的「近者优先」排序；apiGroupID 为 0（接口未分组）时返回 nil。
+func folderChainDepth(groups []model.Group, apiGroupID uint64) map[uint64]int {
+	if apiGroupID == 0 {
+		return nil
+	}
+	byID := make(map[uint64]model.Group, len(groups))
+	for _, g := range groups {
+		byID[g.ID] = g
+	}
+	depth := map[uint64]int{}
+	id := apiGroupID
+	for d := 0; id != 0; d++ {
+		g, ok := byID[id]
+		if !ok {
+			break
+		}
+		if _, dup := depth[id]; dup {
+			break
+		}
+		depth[id] = d
+		id = g.PID
+	}
+	if len(depth) == 0 {
+		return nil
+	}
+	return depth
+}
+
+// folderDepthForAPI 读接口所属分组，返回其祖先链深度表。
+func (s *Service) folderDepthForAPI(ctx context.Context, projectID, apiID uint64) (map[uint64]int, error) {
+	if projectID == 0 || apiID == 0 {
+		return nil, nil
+	}
+	a, err := s.repo.GetApi(ctx, apiID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if a == nil || a.GroupID == 0 {
+		return nil, nil
+	}
+	groups, err := s.repo.ListGroups(ctx, projectID, -1)
+	if err != nil {
+		return nil, err
+	}
+	return folderChainDepth(groups, a.GroupID), nil
+}
+
+// folderVarCovers 判断分组变量名是否被接口的某个祖先分组覆盖（摘要统计用）。
+func folderVarCovers(byGroup map[uint64]map[string]struct{}, depth map[uint64]int, name string) bool {
+	for gid := range depth {
+		if names := byGroup[gid]; names != nil {
+			if _, ok := names[name]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }

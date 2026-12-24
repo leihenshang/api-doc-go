@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"apidoc/internal/model"
+
+	"gorm.io/gorm"
 )
 
 // ================= 环境 =================
@@ -94,6 +96,7 @@ type VariableFilter struct {
 	Scope     int8
 	ApiID     uint64
 	EnvID     *uint64
+	GroupID   uint64
 	Keyword   string
 }
 
@@ -113,20 +116,24 @@ func (r *Repository) ListVariables(ctx context.Context, f VariableFilter) ([]mod
 	if f.EnvID != nil {
 		db = db.Where("env_id = ?", *f.EnvID)
 	}
+	if f.GroupID > 0 {
+		db = db.Where("group_id = ?", f.GroupID)
+	}
 	if f.Keyword != "" {
 		like := "%" + f.Keyword + "%"
 		db = db.Where("name LIKE ? OR description LIKE ?", like, like)
 	}
 	var items []model.Variable
-	err := db.Order("scope ASC, env_id ASC, priority ASC, id ASC").Find(&items).Error
+	err := db.Order("scope ASC, env_id ASC, group_id ASC, priority ASC, id ASC").Find(&items).Error
 	return items, err
 }
 
 // VariableTaken 判断同层同环境下是否已存在同名未删除变量；excludeID 用于排除自身。
-func (r *Repository) VariableTaken(ctx context.Context, scope int8, projectID, apiID, envID uint64, name string, excludeID uint64) (bool, error) {
+// groupID 仅分组变量（scope=3）参与匹配，其余作用域传 0。
+func (r *Repository) VariableTaken(ctx context.Context, scope int8, projectID, apiID, envID, groupID uint64, name string, excludeID uint64) (bool, error) {
 	db := r.active(ctx).Model(&model.Variable{}).
-		Where("scope = ? AND project_id = ? AND api_id = ? AND env_id = ? AND name = ?",
-			scope, projectID, apiID, envID, name)
+		Where("scope = ? AND project_id = ? AND api_id = ? AND env_id = ? AND group_id = ? AND name = ?",
+			scope, projectID, apiID, envID, groupID, name)
 	if excludeID > 0 {
 		db = db.Where("id <> ?", excludeID)
 	}
@@ -137,6 +144,22 @@ func (r *Repository) VariableTaken(ctx context.Context, scope int8, projectID, a
 	return count > 0, nil
 }
 
+// FindVariableByGroupName 按「项目 + 分组 + 变量名」找未删除的分组变量。
+// 同步推送（客户端以 <groupUID>:<name> 作 ext_uid）遇到 Web 创建的同名变量时，
+// 用它复用已有行，避免撞 uk_variable_group_key。
+func (r *Repository) FindVariableByGroupName(ctx context.Context, projectID, groupID uint64, name string) (*model.Variable, error) {
+	var e model.Variable
+	err := r.active(ctx).Where("project_id = ? AND scope = ? AND group_id = ? AND name = ?",
+		projectID, model.VarScopeFolder, groupID, name).First(&e).Error
+	if err == gorm.ErrRecordNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
 // VariablesByEnv 返回绑定某环境的全部未删除变量（环境删除前的引用检查）。
 func (r *Repository) VariablesByEnv(ctx context.Context, envID uint64) ([]model.Variable, error) {
 	var items []model.Variable
@@ -144,25 +167,26 @@ func (r *Repository) VariablesByEnv(ctx context.Context, envID uint64) ([]model.
 	return items, err
 }
 
-// VariablesForResolve 返回解析某接口所需的全部变量：本项目 + 该接口的请求级变量。
+// VariablesForResolve 返回解析某接口所需的候选变量：本项目级的项目变量与分组变量，
+// 加上该接口的请求级变量。分组变量只保留接口所属分组的祖先链，由服务层按分组链过滤排序。
 func (r *Repository) VariablesForResolve(ctx context.Context, projectID, apiID uint64) ([]model.Variable, error) {
 	var items []model.Variable
 	err := r.active(ctx).
-		Where("(scope = ? AND project_id = ?) OR (scope = ? AND api_id = ?)",
-			model.VarScopeProject, projectID, model.VarScopeRequest, apiID).
+		Where("(scope IN ? AND project_id = ?) OR (scope = ? AND api_id = ?)",
+			[]int8{model.VarScopeProject, model.VarScopeFolder}, projectID, model.VarScopeRequest, apiID).
 		Find(&items).Error
 	return items, err
 }
 
-// VariablesForApis 批量解析用：本项目 + 指定接口集合的请求级变量。
+// VariablesForApis 批量解析用：本项目级的项目变量与分组变量 + 指定接口集合的请求级变量。
 func (r *Repository) VariablesForApis(ctx context.Context, projectID uint64, apiIDs []uint64) ([]model.Variable, error) {
 	var items []model.Variable
 	if len(apiIDs) == 0 {
 		return items, nil
 	}
 	err := r.active(ctx).
-		Where("(scope = ? AND project_id = ?) OR (scope = ? AND api_id IN ?)",
-			model.VarScopeProject, projectID, model.VarScopeRequest, apiIDs).
+		Where("(scope IN ? AND project_id = ?) OR (scope = ? AND api_id IN ?)",
+			[]int8{model.VarScopeProject, model.VarScopeFolder}, projectID, model.VarScopeRequest, apiIDs).
 		Find(&items).Error
 	return items, err
 }

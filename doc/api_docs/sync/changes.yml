@@ -56,5 +56,6 @@ docs: |-
   ## 备注
   - `gap:true` 时客户端必须放弃增量、改走 `snapshot` 全量对齐。
   - 删除以**条目自身**下发：`items[]` 里 `op=delete`、`deleted=true`（载荷为空），不另设 `deleted` 数组；客户端按 `type`+`uid` 落到回收站 / 移除镜像。
-  - 应用级全局变量已移除：不再下发 `scope=3` 变量，`global_cursor` 恒为 0（仅保留兼容字段）。
+  - 应用级全局变量已移除：`scope=3` 现表示**分组变量**（upsert 载荷带 `group_uid` 与 `name`），旧的无 `group_uid` 全局变量条目不再下发；`global_cursor` 恒为 0（仅保留兼容字段）。
+  - 分组变量与其它条目一致的删除形态：`op=delete`、`deleted=true`、**不带 payload**，客户端按 `uid` 定位（`<分组UID>:<变量名>` 或服务端随机 ext_uid）。
   - 接口删除会在服务端同一事务里级联软删它的响应示例，因此客户端还会收到对应的 `type=example` 删除流水。

@@ -338,15 +338,16 @@ type VariableEnvReq struct {
 	Priority    int    `json:"priority"`
 }
 
-// VariableReq 变量创建/更新：Scope 1 请求级 / 2 项目级 / 3 全局（应用级）。
+// VariableReq 变量创建/更新：Scope 1 请求级 / 2 项目级 / 3 分组级（目录分组变量）。
 // Value 为 nil 表示不修改原值；Enabled 为 nil 表示新建默认启用、更新保持不变。
-// 项目级变量的 EnvID 以请求值为准（0 = 通用变量）。
+// 项目级变量的 EnvID 以请求值为准（0 = 通用变量）；分组级变量的 GroupID 必填（0 = 非分组变量）。
 type VariableReq struct {
 	ID          uint64  `json:"id"`
 	Scope       int8    `json:"scope" binding:"required"`
 	ProjectID   uint64  `json:"project_id"`
 	ApiID       uint64  `json:"api_id"`
 	EnvID       uint64  `json:"env_id"`
+	GroupID     uint64  `json:"group_id"`
 	Name        string  `json:"name" binding:"required"`
 	Value       *string `json:"value"`
 	Description string  `json:"description"`
@@ -357,12 +358,13 @@ type VariableReq struct {
 	ExpectedUpdateTime string `json:"expected_update_time"`
 }
 
-// VariableListQuery 变量列表查询：EnvID 缺省 = 不筛选，0 = 仅通用变量；Scope 0 = 全部。
+// VariableListQuery 变量列表查询：EnvID 缺省 = 不筛选，0 = 仅通用变量；GroupID 0 = 不按分组筛选；Scope 0 = 全部。
 type VariableListQuery struct {
 	ProjectID uint64  `form:"project_id"`
 	Scope     int8    `form:"scope"`
 	ApiID     uint64  `form:"api_id"`
 	EnvID     *uint64 `form:"env_id"`
+	GroupID   uint64  `form:"group_id"`
 	Keyword   string  `form:"keyword"`
 }
 

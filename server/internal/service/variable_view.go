@@ -11,13 +11,46 @@ import (
 	"github.com/leihenshang/api-doc-go-share/varx"
 )
 
-// varRank 返回变量在当前环境下的解析优先级（越小越优先）；ok=false 表示不参与解析。
-// 优先级表在共享包 varx，本层只负责 model → varx.Var 的映射。
-func varRank(v model.Variable, envID uint64) (int, bool) {
-	return varx.Rank(toShareVar(v), envID)
+// 解析优先级（与客户端 mygo 一致，越小越优先）：
+// 请求级 > 分组级（近者优先：接口所在分组 depth=0，父分组 1…）> 项目级(通用 env_id=0) > 项目级(当前环境)。
+//
+// 不再调用共享包 varx.Rank：它仍是旧顺序（项目环境 > 项目通用，且没有分组层），本轮不改共享库
+// （见 doc/变量优先级与分组变量对齐方案.md §4.1）；varx 继续只负责占位符渲染与掩码。
+const (
+	varRankRequest    = 1
+	varRankFolderBase = 10 // + 分组 depth（0 = 接口所在分组，1 = 父分组…）
+	varRankCommon     = 1000
+	varRankEnv        = 1001
+)
+
+// varRank 返回变量在当前环境下的解析优先级；ok=false 表示不参与解析。
+// folderDepth 是接口所属分组的祖先深度表（groupID → depth），nil 表示不参与任何分组变量。
+func varRank(v model.Variable, envID uint64, folderDepth map[uint64]int) (int, bool) {
+	if v.Enabled != model.VarEnabled {
+		return 0, false
+	}
+	switch v.Scope {
+	case model.VarScopeRequest:
+		return varRankRequest, true
+	case model.VarScopeFolder:
+		if depth, ok := folderDepth[v.GroupID]; ok {
+			return varRankFolderBase + depth, true
+		}
+		return 0, false
+	case model.VarScopeProject:
+		if v.EnvID == 0 {
+			return varRankCommon, true
+		}
+		if envID > 0 && v.EnvID == envID {
+			return varRankEnv, true
+		}
+		return 0, false
+	}
+	return 0, false
 }
 
-// toShareVar 把实体映射为共享层变量：项目变量按是否绑定环境区分「当前环境」与「通用」。
+// toShareVar 把实体映射为共享层变量：共享包不参与优先级排序（见 varRank），
+// 投影只为渲染与敏感值掩码服务——分组变量归到通用层仅用于构建渲染表。
 func toShareVar(v model.Variable) varx.Var {
 	scope := varx.ScopeProjectCommon
 	switch v.Scope {
@@ -41,16 +74,22 @@ func toShareVar(v model.Variable) varx.Var {
 
 // varSourceOf 返回变量来源标记。
 func varSourceOf(v model.Variable) string {
-	if v.Scope == model.VarScopeRequest {
+	switch v.Scope {
+	case model.VarScopeRequest:
 		return varSourceRequest
+	case model.VarScopeFolder:
+		return varSourceFolder
 	}
 	return varSourceProject
 }
 
 // scopeLabel 生成唯一冲突文案里的作用域描述。
 func scopeLabel(v *model.Variable) string {
-	if v.Scope == model.VarScopeRequest {
+	switch v.Scope {
+	case model.VarScopeRequest:
 		return "该接口下"
+	case model.VarScopeFolder:
+		return "该分组下"
 	}
 	if v.EnvID == 0 {
 		return "该项目的通用变量中"
@@ -70,7 +109,7 @@ func maskVariable(v model.Variable) VarView {
 // plainVariable 实体转视图（值不脱敏，仅用于有写权限的回显路径）。
 func plainVariable(v model.Variable) VarView {
 	return VarView{
-		ID: v.ID, Scope: v.Scope, ProjectID: v.ProjectID, ApiID: v.ApiID, EnvID: v.EnvID,
+		ID: v.ID, Scope: v.Scope, ProjectID: v.ProjectID, ApiID: v.ApiID, EnvID: v.EnvID, GroupID: v.GroupID,
 		Name: v.Name, Value: v.Value, Description: v.Description, IsSecret: v.IsSecret,
 		HasValue: v.Value != "", Enabled: v.Enabled, Priority: v.Priority,
 		CreateTime: v.CreateTime, UpdateTime: v.UpdateTime,

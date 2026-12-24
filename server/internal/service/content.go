@@ -192,11 +192,35 @@ func (s *Service) DeleteGroup(ctx context.Context, userID uint64, typ int8, id u
 	if err := s.ensureProjectPermission(ctx, userID, typ, g.ProjectID, model.PermDelete); err != nil {
 		return err
 	}
-	if err := s.repo.DeleteGroup(ctx, id); err != nil {
+	// 分组变量先删并逐条写删除流水，再删分组：与同步删除路径一致（变量在前、分组在后），
+	// 且整个删除在同一事务里完成——分组删成功而变量漏删会留下永远解析不到的孤儿变量。
+	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		vars, err := tx.ListVariables(ctx, repository.VariableFilter{
+			ProjectID: g.ProjectID, Scope: model.VarScopeFolder, GroupID: g.ID,
+		})
+		if err != nil {
+			return err
+		}
+		for _, v := range vars {
+			if err := tx.DeleteVariable(ctx, v.ID); err != nil {
+				return err
+			}
+			if v.ExtUID == "" {
+				continue
+			}
+			if _, err := s.appendChangeTx(ctx, tx, model.SyncTypeVariable, v.ExtUID, g.ProjectID, v.ID, model.SyncOpDelete, userID, "web"); err != nil {
+				return err
+			}
+		}
+		if err := tx.DeleteGroup(ctx, id); err != nil {
+			return err
+		}
+		if g.ExtUID == "" {
+			return nil
+		}
+		_, err = s.appendChangeTx(ctx, tx, model.SyncTypeGroup, g.ExtUID, g.ProjectID, g.ID, model.SyncOpDelete, userID, "web")
 		return err
-	}
-	s.recordChange(model.SyncTypeGroup, g.ExtUID, g.ProjectID, g.ID, model.SyncOpDelete, userID)
-	return nil
+	})
 }
 
 // ---- 接口文档 ----

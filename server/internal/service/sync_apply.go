@@ -294,13 +294,39 @@ func (s *Service) upsertVariable(ctx context.Context, r *repository.Repository, 
 	if out, bad := lookupRejected(op, lerr); bad {
 		return out
 	}
-	// 应用级全局变量已移除：客户端只能写项目级变量（scope=2，缺省视为 2），其它作用域一律拒绝。
-	if p.Scope != 0 && p.Scope != int(model.VarScopeProject) {
+	// 客户端可写的变量作用域：项目级（scope=2，缺省视为 2）与分组级（scope=3，必须带 group_uid）。
+	// 应用级全局变量已移除：scope=3 且没有 group_uid 的旧形态一律拒绝。
+	scope := int8(p.Scope)
+	if scope == 0 {
+		scope = model.VarScopeProject
+	}
+	if scope != model.VarScopeProject && scope != model.VarScopeFolder {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
 	}
-	if e == nil {
-		e = &model.Variable{ProjectID: req.ProjectID, Scope: model.VarScopeProject}
+	var groupID uint64
+	if scope == model.VarScopeFolder {
+		if p.GroupUID == "" || p.Secret {
+			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
+		}
+		g, _ := r.FindGroupByExtUID(ctx, req.ProjectID, p.GroupUID)
+		if g == nil {
+			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "parent_missing"}
+		}
+		groupID = g.ID
+		if e == nil {
+			// 客户端以 <groupUID>:<name> 作 ext_uid；Web 建的变量 ext_uid 是随机 UUID。
+			// 同分组同名已存在时复用它，避免撞 uk_variable_group_key。
+			existing, qerr := r.FindVariableByGroupName(ctx, req.ProjectID, groupID, p.Name)
+			if out, bad := lookupRejected(op, qerr); bad {
+				return out
+			}
+			e = existing
+		}
 	}
+	if e == nil {
+		e = &model.Variable{ProjectID: req.ProjectID}
+	}
+	e.Scope = scope
 	e.ExtUID = op.UID
 	e.Name = p.Name
 	e.Value = p.Value
@@ -312,8 +338,13 @@ func (s *Service) upsertVariable(ctx context.Context, r *repository.Repository, 
 	if p.Enabled != nil && !*p.Enabled {
 		e.Enabled = model.VarDisabled
 	}
+	e.ApiID = 0
 	e.EnvID = 0
-	if p.EnvUID != "" {
+	e.GroupID = 0
+	if scope == model.VarScopeFolder {
+		e.GroupID = groupID
+		e.Description = p.Description
+	} else if p.EnvUID != "" {
 		env, _ := r.FindVarEnvByExtUID(ctx, req.ProjectID, p.EnvUID)
 		if env == nil {
 			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "parent_missing"}
@@ -396,11 +427,42 @@ func (s *Service) applyDelete(ctx context.Context, r *repository.Repository, use
 			return *bad
 		}
 	}
+	// 删除分组时级联删除其分组变量，并逐条写删除流水。
+	if op.Type == model.SyncTypeGroup {
+		if bad := s.cascadeDeleteGroupVariables(ctx, r, req.ProjectID, id, userID, device); bad != nil {
+			bad.OpID = op.OpID
+			return *bad
+		}
+	}
 	cid, err := s.appendChangeTx(ctx, r, op.Type, op.UID, req.ProjectID, id, model.SyncOpDelete, userID, device)
 	if err != nil {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "变更流水写入失败"}
 	}
 	return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: cid}
+}
+
+// cascadeDeleteGroupVariables soft-deletes every active folder-scope variable of a
+// group and appends a delete change per variable, so clients remove them with the folder.
+func (s *Service) cascadeDeleteGroupVariables(ctx context.Context, r *repository.Repository, projectID, groupID, userID uint64, device string) *SyncOpOut {
+	vars, err := r.ListVariables(ctx, repository.VariableFilter{ProjectID: projectID, Scope: model.VarScopeFolder, GroupID: groupID})
+	if err != nil {
+		out := SyncOpOut{Status: SyncStatusRejected, Reason: "lookup failed"}
+		return &out
+	}
+	for _, v := range vars {
+		if err := r.DeleteVariable(ctx, v.ID); err != nil {
+			out := SyncOpOut{Status: SyncStatusRejected, Reason: "invalid"}
+			return &out
+		}
+		if v.ExtUID == "" {
+			continue
+		}
+		if _, err := s.appendChangeTx(ctx, r, model.SyncTypeVariable, v.ExtUID, projectID, v.ID, model.SyncOpDelete, userID, device); err != nil {
+			out := SyncOpOut{Status: SyncStatusRejected, Reason: "变更流水写入失败"}
+			return &out
+		}
+	}
+	return nil
 }
 
 // cascadeDeleteAPISamples soft-deletes every active response example of apiID

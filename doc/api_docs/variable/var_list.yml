@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{host}}/api/variable?project_id=&scope=&api_id=&env_id=&keyword=&with_value="
+  url: "{{host}}/api/variable?project_id=&scope=&api_id=&env_id=&group_id=&keyword=&with_value="
   headers:
     - name: Authorization
       value: "{{Authorization}}"
@@ -21,7 +21,7 @@ docs: |-
   - 变量_列表
 
   ## 请求 URI
-  - `/api/variable?project_id=&scope=&api_id=&env_id=&keyword=&with_value=`
+  - `/api/variable?project_id=&scope=&api_id=&env_id=&group_id=&keyword=&with_value=`
 
   ## 请求方式
   - GET
@@ -33,9 +33,10 @@ docs: |-
   |参数名|必选|类型|说明|
   |:--|:--|:--|:--|
   |project_id|是|uint|项目 ID（请求变量与项目变量必填）|
-  |scope|否|int|0 全部 / 1 请求变量 / 2 项目变量|
+  |scope|否|int|0 全部 / 1 请求变量 / 2 项目变量 / 3 分组变量|
   |api_id|否|uint|按所属接口筛选（请求变量）|
   |env_id|否|uint|0 = 仅通用变量；不传 = 不按环境筛选|
+  |group_id|否|uint|仅分组变量按所属分组筛选；不传 = 不按分组筛选|
   |keyword|否|string|匹配名称与描述（**不匹配值**，避免探测敏感值）|
   |with_value|否|int|1 = 对具备写权限者回明文（编辑回显），敏感值会写操作日志|
   ## 统一响应
@@ -44,6 +45,6 @@ docs: |-
 
   ## 备注
   - 契约实现见 backend `internal/dto/dto.go` 与对应 handler。
-  - 变量作用域 scope：1 请求变量（绑定 api_id）/ 2 项目变量（env_id=0 通用、>0 绑定环境）。
-    - 解析优先级：请求变量 > 项目变量（当前环境）> 项目变量（通用）；未命中即「未定义」。
+  - 变量作用域 scope：1 请求变量（绑定 api_id）/ 2 项目变量（env_id=0 通用、>0 绑定环境）/ 3 分组变量（group_id 必填，指向目录分组）。
+    - 解析优先级（与客户端一致）：请求变量 > 分组变量（近者优先）> 项目变量（通用）> 项目变量（当前环境）；未命中即「未定义」。
     - 敏感变量（is_secret=1）明文入库，但列表 / 解析 / 徽标接口一律只回掩码 `••••••` 与 `has_value`；`with_value=1` 时对具备写权限者（管理员或项目负责人 / update 权限）回明文，并写操作日志。
