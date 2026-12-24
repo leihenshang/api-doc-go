@@ -46,7 +46,7 @@ Web 侧把「变量/脚本/断言」合成一个只读段，「响应示例」�
 | 4 | `auth` | 认证 | `http_auth` | `auth` | 全编辑 |
 | 5 | `result` | 响应字段 | `http_return_params` + `http_return_content_type` | `resp`（`ResponseFields`） | 全编辑（无启用列） |
 | 6 | `sample` | 响应示例 | `http_return_sample` + `api_return_sample` | 无（Web 专有） | 现有能力不变 |
-| 7 | `runtime` | 变量 / 脚本 / 断言 | `script_vars` / `http_script` / `script_asserts` | `vars` / `script` / `tests` | **只读** |
+| 7 | `runtime` | 变量 / 脚本 / 断言 | 变量改为 variable 表（scope=1 + api_id） / `http_script` / `script_asserts` | `vars` / `script` / `tests` | 变量来自变量页，脚本/断言只读 |
 | 8 | `doc` | 文档 | `description` | `docs`（`RequestDocsPane`） | 现有 md-editor |
 
 实现要点：

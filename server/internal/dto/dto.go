@@ -178,7 +178,6 @@ type ApiCreateReq struct {
 	HttpAuth              json.RawMessage `json:"http_auth"`
 	RequestSettings       json.RawMessage `json:"request_settings"`
 	HttpScript            json.RawMessage `json:"http_script"`
-	ScriptVars            json.RawMessage `json:"script_vars"`
 	ScriptAsserts         json.RawMessage `json:"script_asserts"`
 	// 纯文本列保持 string：请求体类型、请求体原文、API 概述、返回内容类型。
 	HttpRequestBodyType   string `json:"http_request_body_type"`

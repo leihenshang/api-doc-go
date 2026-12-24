@@ -78,7 +78,6 @@ export interface ApiDoc extends BaseEntity {
   http_auth?: string
   request_settings?: string
   http_script?: string
-  script_vars?: string
   script_asserts?: string
   http_return_content_type?: string
   /** 生命周期：1=草稿 2=已发布 3=已废弃（RM-04）。 */

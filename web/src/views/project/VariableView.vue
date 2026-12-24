@@ -37,6 +37,7 @@ const projectId = useNumParam('projectId')
 
 const envs = ref<VariableEnv[]>([])
 const envCounts = ref<Record<number, number>>({})
+const groupCounts = ref<Record<number, number>>({})
 const rows = ref<Variable[]>([])
 const apis = ref<ApiDoc[]>([])
 const groups = ref<Group[]>([])
@@ -79,7 +80,10 @@ const apiOptions = computed(() => [
     { label: t('variable.apiAll'), value: 0 },
     ...apis.value.map((a) => ({ label: `${a.http_method_type} ${a.api_name}`, value: a.id })),
 ])
-const groupOptions = computed(() => groups.value.map((g) => ({ label: g.title, value: g.id })))
+const groupOptions = computed(() => groups.value.map((g) => {
+    const n = groupCounts.value[g.id] ?? 0
+    return { label: n ? `${g.title} (${n})` : g.title, value: g.id }
+}))
 const groupFilterOptions = computed(() => [
     { label: t('variable.groupAll'), value: 0 },
     ...groupOptions.value,
@@ -163,6 +167,15 @@ async function loadApis(): Promise<void> {
     apis.value = res.code === ErrCode.Success && res.data ? res.data.items : []
 }
 
+/** 各分组的变量数量（筛选下拉徽标用，独立于当前筛选条件）。 */
+async function loadGroupCounts(): Promise<void> {
+    const res = await listVariables({ project_id: projectId.value, scope: Scope.Folder })
+    const list = res.code === ErrCode.Success && res.data ? res.data : []
+    const map: Record<number, number> = {}
+    for (const v of list) map[v.group_id] = (map[v.group_id] ?? 0) + 1
+    groupCounts.value = map
+}
+
 async function loadGroups(): Promise<void> {
     // 只列接口目录（type=1）：分组变量只对接口请求生效，文档目录不参与解析。
     const res = await listGroups(projectId.value, 1)
@@ -193,7 +206,9 @@ async function load(): Promise<void> {
 /** 变量/环境变更后：清掉详情页与左树的解析缓存，并刷新共享环境列表（当前环境被删时自动回落默认）。 */
 async function reloadAll(): Promise<void> {
     variableStore.invalidate(projectId.value)
-    await Promise.all([loadEnvs(), loadEnvCounts(), load(), loadGroups(), variableStore.loadEnvs(projectId.value, true)])
+    await Promise.all([
+        loadEnvs(), loadEnvCounts(), loadGroupCounts(), load(), loadGroups(), variableStore.loadEnvs(projectId.value, true),
+    ])
 }
 
 let keywordTimer: ReturnType<typeof setTimeout> | undefined

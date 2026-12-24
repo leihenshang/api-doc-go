@@ -122,7 +122,7 @@ func TestSyncPushAPIExtendedFields(t *testing.T) {
 	}
 	if a.HttpRequestBodyType != bodyType || a.HttpRequestBody != bodyVal || a.HttpRequestBodyForm != bodyForm ||
 		a.HttpAuth != authVal || a.RequestSettings != settings || a.HttpScript != scriptVal ||
-		a.ScriptAsserts != assertVal || a.HttpReturnContentType != retCT || a.ScriptVars != "" {
+		a.ScriptAsserts != assertVal || a.HttpReturnContentType != retCT {
 		t.Fatalf("扩展字段未落库: %+v", a)
 	}
 

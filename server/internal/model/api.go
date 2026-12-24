@@ -52,7 +52,6 @@ type Api struct {
 	HttpAuth              string `gorm:"column:http_auth;type:text" json:"http_auth"`
 	RequestSettings       string `gorm:"column:request_settings;type:text" json:"request_settings"`
 	HttpScript            string `gorm:"column:http_script;type:text" json:"http_script"`
-	ScriptVars            string `gorm:"column:script_vars;type:text" json:"script_vars"`
 	ScriptAsserts         string `gorm:"column:script_asserts;type:text" json:"script_asserts"`
 	HttpReturnContentType string `gorm:"column:http_return_content_type;size:100" json:"http_return_content_type"`
 }

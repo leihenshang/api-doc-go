@@ -188,7 +188,12 @@ func (s *Service) ImportBundle(ctx context.Context, userID uint64, typ int8, pro
 			keys[apiUniqueKey(method, url)] = struct{}{}
 			res.Imported++
 			// 导入的条目也要进变更流水，否则已绑定的客户端永远拉不到（同 R1 口径）。
-			s.recordChange(model.SyncTypeAPI, a.ExtUID, projectID, a.ID, model.SyncOpUpsert, userID)
+			if _, cerr := s.appendChangeTx(ctx, tx, model.SyncTypeAPI, a.ExtUID, projectID, a.ID, model.SyncOpUpsert, userID, "web"); cerr != nil {
+				return cerr
+			}
+			if cerr := s.importBundleRequestVars(ctx, tx, projectID, a, r.Vars, userID); cerr != nil {
+				return cerr
+			}
 		}
 
 		// ③ 文档：按 meta 路径落对应分组。
@@ -258,6 +263,55 @@ func protoOf(method string) string {
 	return "http"
 }
 
+// bundleVar 集合整包里的请求级变量行（varsPreRequest 数组）。
+type bundleVar struct {
+	Name        string `json:"name"`
+	Value       string `json:"value"`
+	Description string `json:"description"`
+	Enabled     *bool  `json:"enabled"`
+	Secret      bool   `json:"secret"`
+}
+
+// importBundleRequestVars 把整包里的请求级变量落到 variable 表（scope=1 + api_id），
+// 不再写 api.script_vars 旧列；逐条写变更流水让已绑定客户端能同步拉到。
+func (s *Service) importBundleRequestVars(ctx context.Context, tx *repository.Repository, projectID uint64, a *model.Api, raw json.RawMessage, userID uint64) error {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" || strings.TrimSpace(string(raw)) == "" {
+		return nil
+	}
+	var rows []bundleVar
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return newBiz(errcode.CodeParamError, "请求级变量解析失败：%v", err)
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		name := strings.TrimSpace(row.Name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		enabled := model.VarEnabled
+		if row.Enabled != nil && !*row.Enabled {
+			enabled = model.VarDisabled
+		}
+		isSecret := model.VarNotSecret
+		if row.Secret {
+			isSecret = model.VarSecret
+		}
+		v := &model.Variable{
+			ProjectID: projectID, Scope: model.VarScopeRequest, ApiID: a.ID,
+			Name: name, Value: row.Value, Description: row.Description,
+			IsSecret: isSecret, Enabled: enabled, ExtUID: ensureExtUID(""),
+		}
+		if err := tx.CreateVariable(ctx, v); err != nil {
+			return err
+		}
+		if _, err := s.appendChangeTx(ctx, tx, model.SyncTypeVariable, v.ExtUID, projectID, v.ID, model.SyncOpUpsert, userID, "web"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // applyBundleRequest 把客户端富字段原样落到服务端列（服务端不解释语义）。
 func applyBundleRequest(a *model.Api, r *bundleRequest) {
 	a.HttpRequestParams = rawOrEmpty(r.Params)
@@ -271,7 +325,6 @@ func applyBundleRequest(a *model.Api, r *bundleRequest) {
 	a.HttpAuth = rawOrEmpty(r.Auth)
 	a.RequestSettings = rawOrEmpty(r.Settings)
 	a.HttpScript = rawOrEmpty(r.Script)
-	a.ScriptVars = rawOrEmpty(r.Vars)
 	a.ScriptAsserts = rawOrEmpty(r.Asserts)
 	a.HttpReturnType = r.RespDoc.Type
 	a.HttpReturnParams = rawOrEmpty(r.RespDoc.Params)

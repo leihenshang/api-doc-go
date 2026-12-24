@@ -5,7 +5,7 @@
 // 文档一节用 MdEditor/MdPreview 承载 Markdown；请求头直接以 ApiParam[] 承载编辑（与 ApiParamTable 同构），
 // 只在载入/保存时与 ApiHeader[] 互转，避免中间态丢输入。
 import { deleteApiSample, getApi, getCode, listApiSamples, listGroups, saveApiSample, updateApi, type ApiReturnSample } from '@/api/content'
-import { listVariables } from '@/api/variable'
+import { createVariable, deleteVariable, listVariables, updateVariable } from '@/api/variable'
 import ApiParamTable from '@/components/ApiParamTable.vue'
 import BodyFieldsEditTable from '@/components/BodyFieldsEditTable.vue'
 import EnvPicker from '@/components/EnvPicker.vue'
@@ -436,12 +436,13 @@ const bodyFieldRows = computed<BodyFieldRow[]>(() =>
 const authObj = computed(() => parseObject(ext.http_auth))
 const settingsObj = computed(() => parseObject(ext.request_settings))
 const scriptObj = computed(() => parseObject(ext.http_script))
-/** 请求级变量统一来自 variable 表（scope=1 + api_id），不再读 api.script_vars 旧列。 */
+/** 请求级变量统一来自 variable 表（scope=1 + api_id）；旧 script_vars 列已在迁移 0031 移除。 */
 const apiVars = ref<Variable[]>([])
-const varsRows = computed<NamedVal[]>(() => apiVars.value.map((v) => ({
-  name: v.name,
-  value: v.is_secret === 1 ? '••••••' : v.value,
-})))
+const varShow = ref(false)
+const varEditId = ref(0)
+const varStamp = ref('')
+const varSaving = ref(false)
+const varForm = reactive({ name: '', value: '', description: '', is_secret: false, enabled: true })
 const assertRows = computed<NamedVal[]>(() => parseArray<NamedVal>(ext.script_asserts))
 
 /** 各富字段段是否有内容（仅查看态、且非空时才出现在大纲/正文）。 */
@@ -452,7 +453,7 @@ const hasBody = computed(() =>
 const hasAuth = computed(() => !!str(authObj.value, 'type'))
 const hasScript = computed(() =>
   !!(str(scriptObj.value, 'preRequest') || str(scriptObj.value, 'postResponse')) ||
-  varsRows.value.length > 0 || assertRows.value.length > 0)
+  apiVars.value.length > 0 || assertRows.value.length > 0)
 
 /** 「返回参数」标题旁徽标：根类型 + 响应内容类型（若客户端设过）。 */
 const resultTitleExtra = computed(() =>
@@ -547,6 +548,86 @@ async function loadRequestVars(): Promise<void> {
   }
   const res = await listVariables({ project_id: projectId.value, scope: 1, api_id: apiId.value })
   apiVars.value = res.code === ErrCode.Success && res.data ? res.data : []
+}
+
+function openVarCreate(): void {
+  varEditId.value = 0
+  varStamp.value = ''
+  Object.assign(varForm, { name: '', value: '', description: '', is_secret: false, enabled: true })
+  varShow.value = true
+}
+
+async function openVarEdit(v: Variable): Promise<void> {
+  let plain = v.is_secret === 1 ? '••••••' : v.value
+  if (v.is_secret === 1) {
+    const res = await listVariables({
+      project_id: projectId.value, scope: 1, api_id: apiId.value, keyword: v.name, with_value: 1,
+    })
+    const hit = res.code === ErrCode.Success && res.data ? res.data.find((x) => x.id === v.id) : undefined
+    plain = hit ? hit.value : ''
+  }
+  varEditId.value = v.id
+  varStamp.value = v.update_time
+  Object.assign(varForm, {
+    name: v.name, value: plain, description: v.description,
+    is_secret: v.is_secret === 1, enabled: v.enabled === 1,
+  })
+  varShow.value = true
+}
+
+async function submitVar(): Promise<void> {
+  const name = varForm.name.trim()
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)) {
+    message.warning(t('varForm.nameInvalid'))
+    return
+  }
+  varSaving.value = true
+  try {
+    const payload = {
+      scope: 1,
+      project_id: projectId.value,
+      api_id: apiId.value,
+      name,
+      value: varForm.value,
+      description: varForm.description,
+      is_secret: varForm.is_secret ? 1 : 0,
+      enabled: varForm.enabled ? 1 : 0,
+    }
+    const res = varEditId.value
+      ? await updateVariable({ id: varEditId.value, ...payload, expected_update_time: varStamp.value })
+      : await createVariable(payload)
+    if (res.code !== ErrCode.Success) {
+      message.error(res.msg || (varEditId.value ? t('common.saveFailed') : t('common.createFailed')))
+      return
+    }
+    message.success(varEditId.value ? t('common.saved') : t('variable.created'))
+    varShow.value = false
+    await loadRequestVars()
+    variableStore.invalidate(projectId.value)
+    await loadVariables()
+  } finally {
+    varSaving.value = false
+  }
+}
+
+function removeVar(v: Variable): void {
+  dialog.warning({
+    title: t('variable.deleteTitle', { name: v.name }),
+    content: t('variable.deleteConfirm', { tip: t('variable.deleteTipApi') }),
+    positiveText: t('common.delete'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: async () => {
+      const res = await deleteVariable(v.id)
+      if (res.code !== ErrCode.Success) {
+        message.error(res.msg || t('common.deleteFailed'))
+        return false
+      }
+      message.success(t('common.deleted'))
+      await loadRequestVars()
+      variableStore.invalidate(projectId.value)
+      await loadVariables()
+    },
+  })
 }
 
 async function loadGroups(): Promise<void> {
@@ -1474,12 +1555,25 @@ function exportApi(key: string): void {
             <p class="sec-sub meta">{{ t('detail.scriptPost') }}</p>
             <json-block :raw="str(scriptObj, 'postResponse')" empty="" />
           </template>
-          <template v-if="varsRows.length">
+          <div class="vars-hd">
             <p class="sec-sub meta">{{ t('detail.runtimeVars') }}</p>
-            <dl class="kv">
-              <div v-for="(v, i) in varsRows" :key="'v' + i" class="kv-row"><dt>{{ v.name }}</dt><dd>{{ v.value }}</dd></div>
-            </dl>
-          </template>
+            <n-button text size="tiny" type="primary" @click="openVarCreate">{{ t('variable.create') }}</n-button>
+          </div>
+          <dl v-if="apiVars.length" class="kv">
+            <div v-for="v in apiVars" :key="v.id" class="kv-row">
+              <dt>{{ v.name }}</dt>
+              <dd class="var-val">
+                <span v-if="v.is_secret === 1">{{ v.has_value ? '••••••' : t('varForm.emptySecret') }}</span>
+                <span v-else-if="v.has_value">{{ v.value }}</span>
+                <span v-else class="muted">{{ t('varForm.emptyValue') }}</span>
+                <span v-if="v.enabled !== 1" class="muted"> · {{ t('varForm.disabled') }}</span>
+                <span class="var-ops">
+                  <n-button text size="tiny" @click="openVarEdit(v)">{{ t('common.edit') }}</n-button>
+                  <n-button text size="tiny" type="error" @click="removeVar(v)">{{ t('common.delete') }}</n-button>
+                </span>
+              </dd>
+            </div>
+          </dl>
           <template v-if="assertRows.length">
             <p class="sec-sub meta">{{ t('detail.runtimeAsserts') }}</p>
             <dl class="kv">
@@ -1597,6 +1691,33 @@ function exportApi(key: string): void {
             <n-button size="small" @click="codeShow = false">{{ t('common.close') }}</n-button>
             <n-button size="small" type="primary" :disabled="!codeText" @click="copyCode">{{ t('common.copy') }}</n-button>
           </div>
+        </div>
+      </template>
+    </n-modal>
+
+    <!-- 请求变量弹窗：直接维护 variable 表（scope=1 + api_id） -->
+    <n-modal v-model:show="varShow" preset="card" :title="varEditId ? t('variable.varEditTitle') : t('variable.varCreateTitle')" style="width: 460px">
+      <n-form label-placement="left" label-width="82">
+        <n-form-item :label="t('varForm.name')">
+          <n-input v-model:value="varForm.name" :placeholder="t('varForm.namePlaceholder')" />
+        </n-form-item>
+        <n-form-item :label="t('varForm.value')">
+          <n-input v-model:value="varForm.value" type="textarea" :rows="2" :placeholder="t('varForm.valuePlaceholder')" />
+        </n-form-item>
+        <n-form-item :label="t('field.description')">
+          <n-input v-model:value="varForm.description" :placeholder="t('common.optional')" />
+        </n-form-item>
+        <n-form-item :label="t('variable.options')">
+          <div class="var-opts">
+            <n-checkbox v-model:checked="varForm.is_secret">{{ t('varForm.secret') }}</n-checkbox>
+            <n-checkbox v-model:checked="varForm.enabled">{{ t('varForm.enable') }}</n-checkbox>
+          </div>
+        </n-form-item>
+      </n-form>
+      <template #footer>
+        <div class="var-foot">
+          <n-button size="small" @click="varShow = false">{{ t('common.cancel') }}</n-button>
+          <n-button type="primary" size="small" :loading="varSaving" @click="submitVar">{{ t('common.save') }}</n-button>
         </div>
       </template>
     </n-modal>
@@ -2266,6 +2387,13 @@ function exportApi(key: string): void {
     padding-right: 14px;
   }
 }
+
+/* 请求变量行内操作 */
+.vars-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.var-val { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.var-ops { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+.var-opts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.var-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---- 富字段编辑行（⑤）：标签 + 控件的紧凑横排 ---- */
 .ext-row {

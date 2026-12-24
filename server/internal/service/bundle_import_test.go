@@ -8,6 +8,7 @@ import (
 
 	"apidoc/internal/model"
 	"apidoc/internal/pkg/page"
+	"apidoc/internal/repository"
 )
 
 const sampleBundle = `{
@@ -104,8 +105,15 @@ func TestImportBundle(t *testing.T) {
 	if !strings.Contains(a.HttpAuth, "bearer") || a.RequestSettings == "" || a.HttpScript == "" {
 		t.Fatalf("认证/设置/脚本未落库: %+v", a)
 	}
-	if a.ScriptVars == "" || a.ScriptAsserts == "" {
-		t.Fatalf("前置变量/断言未落库: vars=%q asserts=%q", a.ScriptVars, a.ScriptAsserts)
+	if a.ScriptAsserts == "" {
+		t.Fatalf("断言未落库: asserts=%q", a.ScriptAsserts)
+	}
+	// 请求级变量统一落 variable 表（scope=1 + api_id），不再写 api.script_vars。
+	vars, verr := f.s.repo.ListVariables(ctx, repository.VariableFilter{
+		ProjectID: f.proj.ID, Scope: model.VarScopeRequest, ApiID: a.ID,
+	})
+	if verr != nil || len(vars) != 1 || vars[0].Name != "v" || vars[0].Value != "1" {
+		t.Fatalf("请求级变量未落到 variable 表: %+v err=%v", vars, verr)
 	}
 	if a.HttpReturnType != "object" || a.HttpReturnContentType != "json" || a.HttpReturnSample != "{}" {
 		t.Fatalf("响应文档未落库: %+v", a)

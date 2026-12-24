@@ -37,7 +37,7 @@ docs: |-
   |project_id|否|uint|缺省沿用原值|
   |api_id|否|uint|缺省沿用原值|
   |env_id|否|uint|scope=2 时以请求值为准（0 = 改为通用）|
-  |group_id|条件|uint|scope=3 时必填（不传则沿用原值）；作用域不可修改|
+  |group_id|条件|uint|scope=3 时必填（不传则沿用原值）；作用域不可修改；分组变量支持 is_secret=1|
   |name|是|string|变量名|
   |value|否|string|省略（null）表示不修改原值|
   |description|否|string|说明|

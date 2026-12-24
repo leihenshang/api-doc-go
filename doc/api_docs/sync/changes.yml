@@ -56,6 +56,7 @@ docs: |-
   ## 备注
   - `gap:true` 时客户端必须放弃增量、改走 `snapshot` 全量对齐。
   - 删除以**条目自身**下发：`items[]` 里 `op=delete`、`deleted=true`（载荷为空），不另设 `deleted` 数组；客户端按 `type`+`uid` 落到回收站 / 移除镜像。
-  - 应用级全局变量已移除：`scope=3` 现表示**分组变量**（upsert 载荷带 `group_uid` 与 `name`），旧的无 `group_uid` 全局变量条目不再下发；`global_cursor` 恒为 0（仅保留兼容字段）。
+  - 变量条目按 `scope` 区分四类：`scope=1` 请求级（payload 带 `api_uid`）、`scope=2` 且 `env_uid` 为空=集合/项目通用、`scope=2` 且 `env_uid` 非空=环境级、`scope=3` 分组级（payload 带 `group_uid`）。API extra 不再携带 `vars`（请求级变量统一走 variable 表）。
   - 分组变量与其它条目一致的删除形态：`op=delete`、`deleted=true`、**不带 payload**，客户端按 `uid` 定位（`<分组UID>:<变量名>` 或服务端随机 ext_uid）。
-  - 接口删除会在服务端同一事务里级联软删它的响应示例，因此客户端还会收到对应的 `type=example` 删除流水。
+  - 接口删除会在服务端同一事务里级联软删它的响应示例与请求级变量，因此客户端还会收到对应的 `type=example` / `type=variable` 删除流水；分组删除同理级联分组变量。回收站恢复接口/分组时只恢复随父级级联删除的变量并广播 upsert。
+  - 同步协议当前为 `Proto=2`（见 `/api/meta` 的 `sync_proto`）。
