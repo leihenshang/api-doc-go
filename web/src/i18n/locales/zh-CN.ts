@@ -476,6 +476,7 @@ export default {
     createEnv: '+ 新建环境',
     searchPlaceholder: '搜索变量名 / 描述',
     empty: '暂无变量',
+    emptyNoGroups: '暂无接口目录；请先在「API接口」中新建接口目录，再回来设置分组变量',
     owner: '归属',
     scopeLabel: '作用域',
     scopeAll: '全部环境',

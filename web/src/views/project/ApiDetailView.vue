@@ -5,6 +5,7 @@
 // 文档一节用 MdEditor/MdPreview 承载 Markdown；请求头直接以 ApiParam[] 承载编辑（与 ApiParamTable 同构），
 // 只在载入/保存时与 ApiHeader[] 互转，避免中间态丢输入。
 import { deleteApiSample, getApi, getCode, listApiSamples, listGroups, saveApiSample, updateApi, type ApiReturnSample } from '@/api/content'
+import { listVariables } from '@/api/variable'
 import ApiParamTable from '@/components/ApiParamTable.vue'
 import BodyFieldsEditTable from '@/components/BodyFieldsEditTable.vue'
 import EnvPicker from '@/components/EnvPicker.vue'
@@ -18,7 +19,7 @@ import { useNumParam } from '@/composables/params'
 import { useProjectStore } from '@/stores/project'
 import { useVariableStore } from '@/stores/variable'
 import { ErrCode } from '@/types/api'
-import type { ApiHeader, ApiParam, Group, ProxyAuth } from '@/types/entities'
+import type { ApiHeader, ApiParam, Group, ProxyAuth, Variable } from '@/types/entities'
 import { cleanParams, headersToParams, paramsToHeaders } from '@/utils/api-params'
 import { jsonToParams } from '@/utils/json-params'
 import {
@@ -86,7 +87,7 @@ const ext = reactive({
   // 请求体字段表格：JSON 数组串，走「解析成行 → 编辑 → 序列化原样回传」的富字段通道
   http_request_body_fields: '',
   http_auth: '', request_settings: '',
-  http_script: '', script_vars: '', script_asserts: '', http_return_content_type: '',
+  http_script: '', script_asserts: '', http_return_content_type: '',
 })
 
 const methodOptions = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => ({ label: m, value: m }))
@@ -435,7 +436,12 @@ const bodyFieldRows = computed<BodyFieldRow[]>(() =>
 const authObj = computed(() => parseObject(ext.http_auth))
 const settingsObj = computed(() => parseObject(ext.request_settings))
 const scriptObj = computed(() => parseObject(ext.http_script))
-const varsRows = computed<NamedVal[]>(() => parseArray<NamedVal>(ext.script_vars))
+/** 请求级变量统一来自 variable 表（scope=1 + api_id），不再读 api.script_vars 旧列。 */
+const apiVars = ref<Variable[]>([])
+const varsRows = computed<NamedVal[]>(() => apiVars.value.map((v) => ({
+  name: v.name,
+  value: v.is_secret === 1 ? '••••••' : v.value,
+})))
 const assertRows = computed<NamedVal[]>(() => parseArray<NamedVal>(ext.script_asserts))
 
 /** 各富字段段是否有内容（仅查看态、且非空时才出现在大纲/正文）。 */
@@ -498,13 +504,13 @@ async function load(): Promise<boolean> {
       http_auth: a.http_auth ?? '',
       request_settings: a.request_settings ?? '',
       http_script: a.http_script ?? '',
-      script_vars: a.script_vars ?? '',
       script_asserts: a.script_asserts ?? '',
       http_return_content_type: a.http_return_content_type ?? '',
     })
     resParams.value = parseArray<ApiParam>(a.http_return_params)
     sample.value = pretty(a.http_return_sample)
     void loadSamples()
+    void loadRequestVars()
     return true
   } finally {
     loading.value = false
@@ -531,6 +537,16 @@ function refreshApi(): void {
     return
   }
   void doRefresh()
+}
+
+/** 请求级变量（Variable 表 scope=1）：接口切换后重新读取，展示与「变量」页同源。 */
+async function loadRequestVars(): Promise<void> {
+  if (!projectId.value || !apiId.value) {
+    apiVars.value = []
+    return
+  }
+  const res = await listVariables({ project_id: projectId.value, scope: 1, api_id: apiId.value })
+  apiVars.value = res.code === ErrCode.Success && res.data ? res.data : []
 }
 
 async function loadGroups(): Promise<void> {
@@ -643,7 +659,6 @@ async function save(): Promise<void> {
       http_auth: jsonColumnValue(ext.http_auth),
       request_settings: jsonColumnValue(ext.request_settings),
       http_script: jsonColumnValue(ext.http_script),
-      script_vars: jsonColumnValue(ext.script_vars),
       script_asserts: jsonColumnValue(ext.script_asserts),
       // 清洗：去掉编辑态末尾的占位空行；停用行只在 false 时写 enabled 键（缺省 = 启用）。
       http_request_header: paramsToHeaders(cleanParams(headerRows.value)),

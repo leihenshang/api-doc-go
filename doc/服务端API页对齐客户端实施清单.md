@@ -3,7 +3,7 @@
 > 目标：把 Web「文档」工作台里的 API 详情页做成**和客户端 `RequestEditor` 同构的纵向长页** ——
 > 每个段落对应客户端的一个 tab，段内的字段、列序、样式、行操作逐项对齐。
 > 基线：2026-11-05，`web/src/views/project/ApiDetailView.vue`（纵向长页，10 个 section，右侧悬浮大纲）。
-> 对照：`api-doc-go-client/frontend/src/components/RequestEditor.vue`（9 个分段）+ `KeyValueTable.vue` /
+> 对照：`api-doc-mygo` 的请求编辑页（历史对照文件原在 `api-doc-go-client/frontend/src/components/RequestEditor.vue`）（9 个分段）+ `KeyValueTable.vue` /
 > `BodyFieldsTable.vue` / `ResponseFields.vue` / `RequestDocsPane.vue`。
 
 ## 一、本轮确认（定稿，后续方案不得回退）

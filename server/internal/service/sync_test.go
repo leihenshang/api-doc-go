@@ -92,7 +92,8 @@ func TestSyncPushAPIParams(t *testing.T) {
 }
 
 // TestSyncPushAPIExtendedFields 覆盖客户端富字段（S16 扩展）的落库与回传：
-// 请求体/认证/请求设置/脚本/变量/断言/响应内容类型均以原始 JSON/文本列存储，增量载荷原样回传。
+// 请求体/认证/请求设置/脚本/断言/响应内容类型均以原始 JSON/文本列存储，增量载荷原样回传。
+// 请求级变量已统一走 variable 表（scope=1），不再经过 extra.vars。
 func TestSyncPushAPIExtendedFields(t *testing.T) {
 	t.Parallel()
 	f := newVarFixture(t)
@@ -105,14 +106,13 @@ func TestSyncPushAPIExtendedFields(t *testing.T) {
 		authVal   = `{"type":"bearer","token":"t"}`
 		settings  = `{"timeout":10,"followRedirects":-1,"maxRedirects":0,"insecureSsl":1,"encodeUrl":true}`
 		scriptVal = `{"preRequest":"p","postResponse":"q"}`
-		varsVal   = `[{"name":"x","value":"1","enabled":true}]`
 		assertVal = `[{"name":"eq","expr":"a==b"}]`
 		retCT     = "xml"
 	)
 	extra, _ := json.Marshal(map[string]any{
 		"bodyType": bodyType, "body": bodyVal, "bodyForm": bodyForm,
 		"auth": authVal, "settings": settings, "script": scriptVal,
-		"vars": varsVal, "asserts": assertVal, "retContentType": retCT,
+		"asserts": assertVal, "retContentType": retCT,
 	})
 	pushAPI(t, f.s, f.admin.ID, f.proj.ID, uid, "op-ext-1", SyncPayload{Name: "ext", Method: "GET", URL: "/e", Extra: string(extra)})
 
@@ -122,7 +122,7 @@ func TestSyncPushAPIExtendedFields(t *testing.T) {
 	}
 	if a.HttpRequestBodyType != bodyType || a.HttpRequestBody != bodyVal || a.HttpRequestBodyForm != bodyForm ||
 		a.HttpAuth != authVal || a.RequestSettings != settings || a.HttpScript != scriptVal ||
-		a.ScriptVars != varsVal || a.ScriptAsserts != assertVal || a.HttpReturnContentType != retCT {
+		a.ScriptAsserts != assertVal || a.HttpReturnContentType != retCT || a.ScriptVars != "" {
 		t.Fatalf("扩展字段未落库: %+v", a)
 	}
 
@@ -141,7 +141,7 @@ func TestSyncPushAPIExtendedFields(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"bodyType": bodyType, "body": bodyVal, "bodyForm": bodyForm, "auth": authVal,
-		"settings": settings, "script": scriptVal, "vars": varsVal, "asserts": assertVal,
+		"settings": settings, "script": scriptVal, "asserts": assertVal,
 		"retContentType": retCT,
 	} {
 		if em[k] != want {

@@ -379,7 +379,7 @@ func (s *Service) loadSnapshotSlice(ctx context.Context, projectID uint64, offse
 func (s *Service) snapshotRows(ctx context.Context, projectID uint64, sl *snapshotSlice, reveal bool) ([]SyncItem, error) {
 	// 收集本页需要反查的 id
 	groupIDs := make([]uint64, 0, len(sl.groups)+len(sl.apis)+len(sl.docs))
-	apiIDs := make([]uint64, 0, len(sl.examples))
+	apiIDs := make([]uint64, 0, len(sl.examples)+len(sl.vars))
 	envIDs := make([]uint64, 0, len(sl.vars))
 	for _, g := range sl.groups {
 		if g.PID > 0 {
@@ -405,8 +405,15 @@ func (s *Service) snapshotRows(ctx context.Context, projectID uint64, sl *snapsh
 		if v.EnvID > 0 {
 			envIDs = append(envIDs, v.EnvID)
 		}
-		if v.Scope == model.VarScopeFolder && v.GroupID > 0 {
-			groupIDs = append(groupIDs, v.GroupID)
+		switch v.Scope {
+		case model.VarScopeRequest:
+			if v.ApiID > 0 {
+				apiIDs = append(apiIDs, v.ApiID)
+			}
+		case model.VarScopeFolder:
+			if v.GroupID > 0 {
+				groupIDs = append(groupIDs, v.GroupID)
+			}
 		}
 	}
 	groupUID, err := s.repo.GroupExtUIDMap(ctx, groupIDs)
@@ -464,7 +471,7 @@ func (s *Service) snapshotRows(ctx context.Context, projectID uint64, sl *snapsh
 		appendItem(model.SyncTypeVarEnv, ev.ExtUID, ev.LastChangeID, p)
 	}
 	for _, v := range sl.vars {
-		p := s.varSyncPayloadWith(&v, envUID, groupUID, reveal)
+		p := s.varSyncPayloadWith(&v, apiUID, envUID, groupUID, reveal)
 		p.Deleted = v.IsDeleted == model.IsDeletedYes
 		appendItem(model.SyncTypeVariable, v.ExtUID, v.LastChangeID, p)
 	}

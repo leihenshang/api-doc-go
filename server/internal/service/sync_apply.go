@@ -285,51 +285,86 @@ func (s *Service) upsertVarEnv(ctx context.Context, r *repository.Repository, us
 	return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: cid}
 }
 
-// upsertVariable 落库变量 upsert。
+// upsertVariable 落库变量 upsert。支持三类作用域：
+//   - 请求级(scope=1)：api_uid 必填；
+//   - 项目级(scope=2)：env_uid 为空=集合/项目通用，非空=某个环境；
+//   - 分组级(scope=3)：group_uid 必填。
+//
+// 客户端以 <ownerUID>:<name> 作本地 uid；若服务端已有 Web 创建的同一作用域同名行，
+// 复用该行并保留其 ext_uid（返回在 UID 字段），客户端据此更新本地身份。
 func (s *Service) upsertVariable(ctx context.Context, r *repository.Repository, userID uint64, req *SyncPushReq, op SyncOpIn, p *SyncPayload) SyncOpOut {
 	device := deviceNameOf(req)
-	// 变量：项目级、挂到 env_uid 对应环境；Value 原样存（secret 为 enc:v1: 密文，服务端不解析）。
-	e, lerr := r.FindVariableByExtUID(ctx, req.ProjectID, op.UID)
-	// P1-3：查询出错（非「不存在」）必须中止，否则会被当成新建导致重复/覆盖
-	if out, bad := lookupRejected(op, lerr); bad {
-		return out
-	}
-	// 客户端可写的变量作用域：项目级（scope=2，缺省视为 2）与分组级（scope=3，必须带 group_uid）。
-	// 应用级全局变量已移除：scope=3 且没有 group_uid 的旧形态一律拒绝。
 	scope := int8(p.Scope)
 	if scope == 0 {
 		scope = model.VarScopeProject
 	}
-	if scope != model.VarScopeProject && scope != model.VarScopeFolder {
+	if scope != model.VarScopeRequest && scope != model.VarScopeProject && scope != model.VarScopeFolder {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
 	}
-	var groupID uint64
-	if scope == model.VarScopeFolder {
-		if p.GroupUID == "" || p.Secret {
+	if p.Name == "" || op.UID == "" {
+		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
+	}
+	e, lerr := r.FindVariableByExtUID(ctx, req.ProjectID, op.UID)
+	if out, bad := lookupRejected(op, lerr); bad {
+		return out
+	}
+
+	var apiID, envID, groupID uint64
+	switch scope {
+	case model.VarScopeRequest:
+		if p.APIUID == "" {
 			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
 		}
-		g, _ := r.FindGroupByExtUID(ctx, req.ProjectID, p.GroupUID)
+		a, qerr := r.FindApiByExtUID(ctx, req.ProjectID, p.APIUID)
+		if out, bad := lookupRejected(op, qerr); bad {
+			return out
+		}
+		if a == nil {
+			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "parent_missing"}
+		}
+		apiID = a.ID
+	case model.VarScopeFolder:
+		if p.GroupUID == "" {
+			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
+		}
+		g, qerr := r.FindGroupByExtUID(ctx, req.ProjectID, p.GroupUID)
+		if out, bad := lookupRejected(op, qerr); bad {
+			return out
+		}
 		if g == nil {
 			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "parent_missing"}
 		}
 		groupID = g.ID
-		if e == nil {
-			// 客户端以 <groupUID>:<name> 作 ext_uid；Web 建的变量 ext_uid 是随机 UUID。
-			// 同分组同名已存在时复用它，避免撞 uk_variable_group_key。
-			existing, qerr := r.FindVariableByGroupName(ctx, req.ProjectID, groupID, p.Name)
+	case model.VarScopeProject:
+		if p.EnvUID != "" {
+			env, qerr := r.FindVarEnvByExtUID(ctx, req.ProjectID, p.EnvUID)
 			if out, bad := lookupRejected(op, qerr); bad {
 				return out
 			}
-			e = existing
+			if env == nil {
+				return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "parent_missing"}
+			}
+			envID = env.ID
 		}
 	}
+
+	// 同作用域同名已有行（Web 先建）→ 复用，保留服务端 ext_uid。
 	if e == nil {
-		e = &model.Variable{ProjectID: req.ProjectID}
+		existing, qerr := r.FindVariableByScopeName(ctx, req.ProjectID, scope, apiID, envID, groupID, p.Name)
+		if out, bad := lookupRejected(op, qerr); bad {
+			return out
+		}
+		e = existing
+	}
+	if e == nil {
+		e = &model.Variable{ProjectID: req.ProjectID, ExtUID: op.UID}
+	} else if e.ExtUID == "" {
+		e.ExtUID = op.UID
 	}
 	e.Scope = scope
-	e.ExtUID = op.UID
 	e.Name = p.Name
 	e.Value = p.Value
+	e.Description = p.Description
 	e.IsSecret = model.VarNotSecret
 	if p.Secret {
 		e.IsSecret = model.VarSecret
@@ -338,35 +373,49 @@ func (s *Service) upsertVariable(ctx context.Context, r *repository.Repository, 
 	if p.Enabled != nil && !*p.Enabled {
 		e.Enabled = model.VarDisabled
 	}
-	e.ApiID = 0
-	e.EnvID = 0
-	e.GroupID = 0
-	if scope == model.VarScopeFolder {
-		e.GroupID = groupID
-		e.Description = p.Description
-	} else if p.EnvUID != "" {
-		env, _ := r.FindVarEnvByExtUID(ctx, req.ProjectID, p.EnvUID)
-		if env == nil {
-			return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "parent_missing"}
-		}
-		e.EnvID = env.ID
-	}
+	e.ApiID, e.EnvID, e.GroupID = apiID, envID, groupID
 	var err error
 	if e.ID == 0 {
 		err = r.CreateVariable(ctx, e)
 	} else {
 		e.IsDeleted = model.IsDeletedNo
+		e.DeleteCascade = 0
 		err = r.UpdateVariable(ctx, e)
+	}
+	if err != nil && e.ID == 0 {
+		// 并发首推同名变量：另一台设备刚插入，重新按作用域+名称查一次并复用该行。
+		if again, qerr := r.FindVariableByScopeName(ctx, req.ProjectID, scope, apiID, envID, groupID, p.Name); qerr == nil && again != nil {
+			again.Scope = scope
+			again.Name = p.Name
+			again.Value = p.Value
+			again.Description = p.Description
+			again.IsSecret = model.VarNotSecret
+			if p.Secret {
+				again.IsSecret = model.VarSecret
+			}
+			again.Enabled = model.VarEnabled
+			if p.Enabled != nil && !*p.Enabled {
+				again.Enabled = model.VarDisabled
+			}
+			again.ApiID, again.EnvID, again.GroupID = apiID, envID, groupID
+			again.IsDeleted = model.IsDeletedNo
+			again.DeleteCascade = 0
+			if again.ExtUID == "" {
+				again.ExtUID = op.UID
+			}
+			e = again
+			err = r.UpdateVariable(ctx, e)
+		}
 	}
 	if err != nil {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "invalid"}
 	}
-	cid, err := s.appendChangeTx(ctx, r, model.SyncTypeVariable, op.UID, req.ProjectID, e.ID, model.SyncOpUpsert, userID, device)
+	cid, err := s.appendChangeTx(ctx, r, model.SyncTypeVariable, e.ExtUID, req.ProjectID, e.ID, model.SyncOpUpsert, userID, device)
 	if err != nil {
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusRejected, Reason: "变更流水写入失败"}
 	}
 	e.LastChangeID = cid
-	return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: cid}
+	return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: cid, UID: e.ExtUID}
 }
 
 // upsertFieldMapping 落库项目字段字典 upsert。
@@ -420,9 +469,13 @@ func (s *Service) applyDelete(ctx context.Context, r *repository.Repository, use
 		// 条目不存在：删除是幂等的，直接返回 ok。
 		return SyncOpOut{OpID: op.OpID, Status: SyncStatusOK, ItemRev: 0}
 	}
-	// 删除接口时级联删除其响应示例，并逐条写删除流水，其他设备才能同步移除。
+	// 删除接口时级联删除其响应示例与请求级变量，并逐条写删除流水，其他设备才能同步移除。
 	if op.Type == model.SyncTypeAPI {
 		if bad := s.cascadeDeleteAPISamples(ctx, r, req.ProjectID, id, userID, device); bad != nil {
+			bad.OpID = op.OpID
+			return *bad
+		}
+		if bad := s.cascadeDeleteRequestVariables(ctx, r, req.ProjectID, id, userID, device); bad != nil {
 			bad.OpID = op.OpID
 			return *bad
 		}
@@ -450,7 +503,31 @@ func (s *Service) cascadeDeleteGroupVariables(ctx context.Context, r *repository
 		return &out
 	}
 	for _, v := range vars {
-		if err := r.DeleteVariable(ctx, v.ID); err != nil {
+		if err := r.DeleteVariableCascade(ctx, v.ID); err != nil {
+			out := SyncOpOut{Status: SyncStatusRejected, Reason: "invalid"}
+			return &out
+		}
+		if v.ExtUID == "" {
+			continue
+		}
+		if _, err := s.appendChangeTx(ctx, r, model.SyncTypeVariable, v.ExtUID, projectID, v.ID, model.SyncOpDelete, userID, device); err != nil {
+			out := SyncOpOut{Status: SyncStatusRejected, Reason: "变更流水写入失败"}
+			return &out
+		}
+	}
+	return nil
+}
+
+// cascadeDeleteRequestVariables soft-deletes every active request-scope variable of
+// an api and appends a delete change per variable, so clients remove them with the api.
+func (s *Service) cascadeDeleteRequestVariables(ctx context.Context, r *repository.Repository, projectID, apiID, userID uint64, device string) *SyncOpOut {
+	vars, err := r.ListVariables(ctx, repository.VariableFilter{ProjectID: projectID, Scope: model.VarScopeRequest, ApiID: apiID})
+	if err != nil {
+		out := SyncOpOut{Status: SyncStatusRejected, Reason: "lookup failed"}
+		return &out
+	}
+	for _, v := range vars {
+		if err := r.DeleteVariableCascade(ctx, v.ID); err != nil {
 			out := SyncOpOut{Status: SyncStatusRejected, Reason: "invalid"}
 			return &out
 		}

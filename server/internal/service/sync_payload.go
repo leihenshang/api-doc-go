@@ -40,21 +40,28 @@ func (s *Service) exampleSyncPayload(ctx context.Context, ex *model.ApiReturnSam
 	return p
 }
 
-// varSyncPayload 构造变量同步载荷：env_id 反查 env_uid、group_id 反查 group_uid；
-// 值按调用方权限回传（H-11）。分组变量用 scope=3 + group_uid 表示（不新增协议字段）。
+// varSyncPayload 构造变量同步载荷：按作用域反查 owner uid（请求→api_uid、环境→env_uid、
+// 分组→group_uid、项目通用→env_uid 留空）；值按调用方权限回传（H-11）。
 func (s *Service) varSyncPayload(ctx context.Context, v *model.Variable, reveal bool) SyncPayload {
 	enabled := v.Enabled == model.VarEnabled
 	p := SyncPayload{
 		Name: v.Name, Secret: v.IsSecret == model.VarSecret, Enabled: &enabled,
-		Scope: int(v.Scope),
+		Scope: int(v.Scope), Description: v.Description,
 	}
 	p.Value, p.Redacted = syncVariableValue(v, reveal)
-	if v.EnvID > 0 {
-		p.EnvUID = s.repo.VarEnvExtUID(ctx, v.EnvID)
-	}
-	if v.Scope == model.VarScopeFolder && v.GroupID > 0 {
-		p.GroupUID = s.repo.GroupExtUID(ctx, v.GroupID)
-		p.Description = v.Description
+	switch v.Scope {
+	case model.VarScopeRequest:
+		if v.ApiID > 0 {
+			p.APIUID = s.repo.ApiExtUID(ctx, v.ApiID)
+		}
+	case model.VarScopeFolder:
+		if v.GroupID > 0 {
+			p.GroupUID = s.repo.GroupExtUID(ctx, v.GroupID)
+		}
+	case model.VarScopeProject:
+		if v.EnvID > 0 {
+			p.EnvUID = s.repo.VarEnvExtUID(ctx, v.EnvID)
+		}
 	}
 	return p
 }
@@ -83,18 +90,21 @@ func (s *Service) exampleSyncPayloadWith(ex *model.ApiReturnSample, apiUID map[u
 	return p
 }
 
-// varSyncPayloadWith 快照路径用：所属环境/分组 uid 从已建好的 map 取。
-func (s *Service) varSyncPayloadWith(v *model.Variable, envUID, groupUID map[uint64]string, reveal bool) SyncPayload {
+// varSyncPayloadWith 快照路径用：所属接口/环境/分组 uid 从已建好的 map 取。
+func (s *Service) varSyncPayloadWith(v *model.Variable, apiUID, envUID, groupUID map[uint64]string, reveal bool) SyncPayload {
 	enabled := v.Enabled == model.VarEnabled
 	p := SyncPayload{
 		Name: v.Name, Secret: v.IsSecret == model.VarSecret, Enabled: &enabled,
-		Scope: int(v.Scope),
+		Scope: int(v.Scope), Description: v.Description,
 	}
 	p.Value, p.Redacted = syncVariableValue(v, reveal)
-	p.EnvUID = envUID[v.EnvID]
-	if v.Scope == model.VarScopeFolder && v.GroupID > 0 {
+	switch v.Scope {
+	case model.VarScopeRequest:
+		p.APIUID = apiUID[v.ApiID]
+	case model.VarScopeFolder:
 		p.GroupUID = groupUID[v.GroupID]
-		p.Description = v.Description
+	case model.VarScopeProject:
+		p.EnvUID = envUID[v.EnvID]
 	}
 	return p
 }
@@ -162,7 +172,6 @@ func applyApiExtra(e *model.Api, raw string) {
 	setStr(syncapi.ExtraKeyAuth, &e.HttpAuth)
 	setStr(syncapi.ExtraKeySettings, &e.RequestSettings)
 	setStr(syncapi.ExtraKeyScript, &e.HttpScript)
-	setStr(syncapi.ExtraKeyVars, &e.ScriptVars)
 	setStr(syncapi.ExtraKeyAsserts, &e.ScriptAsserts)
 	setStr(syncapi.ExtraKeyRetContentType, &e.HttpReturnContentType)
 	// API 概述（请求体字段表格与概述需求）：与 bodyFields 一样走「键存在才覆盖、空串清空」。
@@ -222,7 +231,6 @@ func (s *Service) apiSyncPayloadWith(ctx context.Context, a *model.Api, groupUID
 		syncapi.ExtraKeyAuth:           a.HttpAuth,
 		syncapi.ExtraKeySettings:       a.RequestSettings,
 		syncapi.ExtraKeyScript:         a.HttpScript,
-		syncapi.ExtraKeyVars:           a.ScriptVars,
 		syncapi.ExtraKeyAsserts:        a.ScriptAsserts,
 		syncapi.ExtraKeyRetContentType: a.HttpReturnContentType,
 	}

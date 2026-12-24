@@ -4,12 +4,12 @@
 
 **API-DOC-GO** 是一套轻量的接口文档协作工具。本仓库是它的**服务端 + Web 协作端**：Go（gin + gorm）后端 +
 Vue 3 前端，支持 Markdown 文档、按项目 / 分组管理接口、环境变量、导入导出，并为
-[桌面客户端](https://github.com/leihenshang/api-doc-go-client) 提供 **PAT 鉴权 + 增量双向同步** 能力。
+[桌面客户端](https://github.com/leihenshang/api-doc-mygo) 提供 **PAT 鉴权 + 增量双向同步** 能力。
 
 | 仓库 | 作用 |
 |---|---|
 | **api-doc-go**（本仓库） | 服务端 + Web 端：项目 / 成员 / 权限、接口与文档、变量、导入导出、PAT、同步、只读分享 |
-| [api-doc-go-client](https://github.com/leihenshang/api-doc-go-client) | 桌面客户端：本地集合（纯文本 YAML）的调试与编写，可绑定本项目双向同步 |
+| [api-doc-mygo](https://github.com/leihenshang/api-doc-mygo) | 桌面客户端：本地集合（纯文本 YAML）的调试与编写，可绑定本项目双向同步 |
 | [api-doc-go-share](https://github.com/leihenshang/api-doc-go-share) | 两端共用的规则：集合格式、变量解析、代码生成、OpenAPI / Postman 转换、同步协议 |
 
 > 旧的 PHP（`backend/`）、Vue2（`front/`）仅作历史参考，已不再维护，勿在其上开发。

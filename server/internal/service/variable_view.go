@@ -11,55 +11,38 @@ import (
 	"github.com/leihenshang/api-doc-go-share/varx"
 )
 
-// 解析优先级（与客户端 mygo 一致，越小越优先）：
-// 请求级 > 分组级（近者优先：接口所在分组 depth=0，父分组 1…）> 项目级(通用 env_id=0) > 项目级(当前环境)。
+// 解析优先级统一由共享包 varx.Rank 定义（与客户端语义一致，越小越优先）：
+// 请求级 > 分组级（近者优先：接口所在分组 depth=0，父分组 1…）> 集合/项目通用(env_id=0) > 项目当前环境。
 //
-// 不再调用共享包 varx.Rank：它仍是旧顺序（项目环境 > 项目通用，且没有分组层），本轮不改共享库
-// （见 doc/变量优先级与分组变量对齐方案.md §4.1）；varx 继续只负责占位符渲染与掩码。
-const (
-	varRankRequest    = 1
-	varRankFolderBase = 10 // + 分组 depth（0 = 接口所在分组，1 = 父分组…）
-	varRankCommon     = 1000
-	varRankEnv        = 1001
-)
+// varRank 只负责把服务端实体投影成 varx.Var，并判断分组变量是否落在接口的祖先链上；
+// 具体排名不在此处另写一份，避免两端顺序再次漂移。
 
 // varRank 返回变量在当前环境下的解析优先级；ok=false 表示不参与解析。
 // folderDepth 是接口所属分组的祖先深度表（groupID → depth），nil 表示不参与任何分组变量。
 func varRank(v model.Variable, envID uint64, folderDepth map[uint64]int) (int, bool) {
-	if v.Enabled != model.VarEnabled {
-		return 0, false
+	sv := toShareVar(v)
+	if v.Scope == model.VarScopeFolder {
+		depth, ok := folderDepth[v.GroupID]
+		if !ok {
+			return 0, false
+		}
+		sv.Depth = depth
 	}
-	switch v.Scope {
-	case model.VarScopeRequest:
-		return varRankRequest, true
-	case model.VarScopeFolder:
-		if depth, ok := folderDepth[v.GroupID]; ok {
-			return varRankFolderBase + depth, true
-		}
-		return 0, false
-	case model.VarScopeProject:
-		if v.EnvID == 0 {
-			return varRankCommon, true
-		}
-		if envID > 0 && v.EnvID == envID {
-			return varRankEnv, true
-		}
-		return 0, false
-	}
-	return 0, false
+	return varx.Rank(sv, envID)
 }
 
-// toShareVar 把实体映射为共享层变量：共享包不参与优先级排序（见 varRank），
-// 投影只为渲染与敏感值掩码服务——分组变量归到通用层仅用于构建渲染表。
+// toShareVar 把实体映射为共享层变量（渲染 / 掩码 / 优先级判定共用）。
+// 服务端项目通用（env_id=0）对应共享层的集合级（ScopeCollection）。
 func toShareVar(v model.Variable) varx.Var {
-	scope := varx.ScopeProjectCommon
+	scope := varx.ScopeCollection
 	switch v.Scope {
 	case model.VarScopeRequest:
 		scope = varx.ScopeRequest
+	case model.VarScopeFolder:
+		scope = varx.ScopeFolder
 	case model.VarScopeProject:
-		scope = varx.ScopeProjectEnv
-		if v.EnvID == 0 {
-			scope = varx.ScopeProjectCommon
+		if v.EnvID != 0 {
+			scope = varx.ScopeEnvironment
 		}
 	}
 	return varx.Var{

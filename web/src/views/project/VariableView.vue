@@ -52,6 +52,9 @@ const keyword = ref('')
 const pageNum = ref(1)
 const pageSize = 20
 const paged = computed(() => rows.value.slice((pageNum.value - 1) * pageSize, pageNum.value * pageSize))
+/** 空态文案：分组作用域下还没有接口目录时给出可执行的引导。 */
+const emptyText = computed(() =>
+    filterScope.value === Scope.Folder && !groups.value.length ? t('variable.emptyNoGroups') : t('variable.empty'))
 
 const canCreate = computed(() => project.can(2))
 const canUpdate = computed(() => project.can(4))
@@ -164,6 +167,8 @@ async function loadGroups(): Promise<void> {
     // 只列接口目录（type=1）：分组变量只对接口请求生效，文档目录不参与解析。
     const res = await listGroups(projectId.value, 1)
     groups.value = res.code === ErrCode.Success && res.data ? res.data : []
+    // 筛选中的分组被删掉后回落「全部分组」，否则列表会一直发已不存在的 group_id。
+    if (filterGroup.value && !groups.value.some((g) => g.id === filterGroup.value)) filterGroup.value = 0
 }
 
 async function load(): Promise<void> {
@@ -383,7 +388,7 @@ async function submitVar(): Promise<void> {
         name,
         value: varForm.value,
         description: varForm.description,
-        is_secret: varForm.scope === Scope.Folder ? 0 : varForm.is_secret ? 1 : 0,
+        is_secret: varForm.is_secret ? 1 : 0,
         enabled: varForm.enabled ? 1 : 0,
     }
     const res = varEditId.value
@@ -472,7 +477,7 @@ function removeVar(row: Variable): void {
                 <n-input v-model:value="keyword" :placeholder="t('variable.searchPlaceholder')" clearable class="search" />
             </div>
             <n-spin :show="loading">
-                <n-empty v-if="!rows.length && !loading" class="empty-block" :description="t('variable.empty')" />
+                <n-empty v-if="!rows.length && !loading" class="empty-block" :description="emptyText" />
                 <n-table v-else :single-line="false" size="medium">
                     <thead>
                         <tr>
@@ -539,7 +544,7 @@ function removeVar(row: Variable): void {
                 </n-form-item>
                 <n-form-item :label="t('variable.options')">
                     <div class="opts">
-                        <n-checkbox v-model:checked="varForm.is_secret" :disabled="varForm.scope === Scope.Folder">{{ t('varForm.secret') }}</n-checkbox>
+                        <n-checkbox v-model:checked="varForm.is_secret">{{ t('varForm.secret') }}</n-checkbox>
                         <n-checkbox v-model:checked="varForm.enabled">{{ t('varForm.enable') }}</n-checkbox>
                     </div>
                 </n-form-item>

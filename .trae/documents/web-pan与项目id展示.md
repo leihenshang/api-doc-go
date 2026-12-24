@@ -2,7 +2,7 @@
 
 ## Context
 
-桌面客户端（api-doc-go-client）通过「PAT + 项目 ID」绑定服务端项目并做增量同步，服务端还提供 `project.client_write_enabled`（S14，一键禁止客户端写）开关。目前：
+桌面客户端（api-doc-mygo）通过「PAT + 项目 ID」绑定服务端项目并做增量同步，服务端还提供 `project.client_write_enabled`（S14，一键禁止客户端写）开关。目前：
 - PAT 接口（`POST/GET/DELETE /api/user/token`）已实现但 **Web 前端零入口**，用户只能 curl 创建；
 - 项目 ID（`project` 表自增主键 `uint64`）**界面从不展示**，客户端绑定面板要手动填，用户不知道在哪看；
 - `client_write_enabled` 后端有字段但 **DTO 不透传**，Web 无法配置。

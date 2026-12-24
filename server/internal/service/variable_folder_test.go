@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"github.com/leihenshang/api-doc-go-share/varx"
 	"strings"
 	"testing"
 
@@ -275,11 +276,18 @@ func TestFolderVariableValidationAndUniqueness(t *testing.T) {
 	// 不同分组允许同名。
 	f.newVar(t, dto.VariableReq{Scope: model.VarScopeFolder, ProjectID: f.proj.ID, GroupID: g2.ID, Name: "dup", Value: strPtr("c")})
 
-	// 分组变量不支持敏感值。
-	if _, err := f.s.CreateVariable(f.ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
-		Scope: model.VarScopeFolder, ProjectID: f.proj.ID, GroupID: g1.ID, Name: "sec", Value: strPtr("x"), IsSecret: 1,
-	}); err == nil || !strings.Contains(err.Error(), "敏感值") {
-		t.Fatalf("分组变量敏感值应被拒，got %v", err)
+	// 分组变量支持敏感值：列表/解析只回掩码，明文仅写权限回显（与项目变量一致）。
+	sec, err := f.s.CreateVariable(f.ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
+		Scope: model.VarScopeFolder, ProjectID: f.proj.ID, GroupID: g1.ID, Name: "sec", Value: strPtr("s3cret"), IsSecret: 1,
+	})
+	if err != nil {
+		t.Fatalf("分组变量敏感值应被允许: %v", err)
+	}
+	if sec.IsSecret != 1 || sec.Value != varx.MaskedValue || !sec.HasValue {
+		t.Fatalf("分组敏感值视图应脱敏: %+v", sec)
+	}
+	if err := f.s.DeleteVariable(f.ctx, f.admin.ID, f.admin.Type, sec.ID); err != nil {
+		t.Fatalf("DeleteVariable sec: %v", err)
 	}
 	// 文档目录不能挂分组变量。
 	if _, err := f.s.CreateVariable(f.ctx, f.admin.ID, f.admin.Type, dto.VariableReq{

@@ -74,6 +74,9 @@ type Variable struct {
 	IsSecret int8 `gorm:"column:is_secret;not null;default:0" json:"is_secret"`
 	Enabled  int8 `gorm:"column:enabled;not null;default:1" json:"enabled"`
 	Priority int  `gorm:"column:priority;not null;default:0" json:"priority"`
+	// DeleteCascade 1 = 随所属接口/分组级联软删；回收站恢复父级时只还原这种变量，
+	// 用户此前手工删除的变量不会被复活（迁移 0030）。
+	DeleteCascade int8 `gorm:"column:delete_cascade;not null;default:0" json:"delete_cascade"`
 }
 
 // TableName 指定表名。

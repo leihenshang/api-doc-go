@@ -280,9 +280,6 @@ func (s *Service) normalizeVariable(ctx context.Context, req dto.VariableReq, ex
 		if req.ProjectID == 0 || req.GroupID == 0 {
 			return nil, newBiz(errcode.CodeParamError, "分组变量必须指定所属分组")
 		}
-		if req.IsSecret == model.VarSecret {
-			return nil, newBiz(errcode.CodeParamError, "分组变量暂不支持敏感值")
-		}
 		g, err := s.repo.GetGroup(ctx, req.GroupID)
 		if err != nil {
 			return nil, err

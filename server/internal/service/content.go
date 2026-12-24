@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -202,7 +203,7 @@ func (s *Service) DeleteGroup(ctx context.Context, userID uint64, typ int8, id u
 			return err
 		}
 		for _, v := range vars {
-			if err := tx.DeleteVariable(ctx, v.ID); err != nil {
+			if err := tx.DeleteVariableCascade(ctx, v.ID); err != nil {
 				return err
 			}
 			if v.ExtUID == "" {
@@ -310,7 +311,7 @@ func (s *Service) ListApis(ctx context.Context, userID uint64, userType int8, q 
 	return page.NewResult(items, total, pq), nil
 }
 
-// DeleteApi 软删除接口。
+// DeleteApi 软删除接口：同一事务内级联软删响应示例与请求级变量，并逐条写删除流水。
 func (s *Service) DeleteApi(ctx context.Context, userID uint64, typ int8, id uint64) error {
 	a, err := s.repo.GetApi(ctx, id)
 	if err != nil {
@@ -319,23 +320,44 @@ func (s *Service) DeleteApi(ctx context.Context, userID uint64, typ int8, id uin
 	if err := s.ensureProjectPermission(ctx, userID, typ, a.ProjectID, model.PermDelete); err != nil {
 		return err
 	}
-	if err := s.repo.DeleteApi(ctx, id); err != nil {
-		return err
-	}
-	samples, err := s.repo.ListApiReturnSamples(ctx, id)
-	if err != nil {
-		return err
-	}
-	for _, ex := range samples {
-		if err := s.repo.DeleteApiReturnSample(ctx, ex.ID); err != nil {
+	return s.repo.Transaction(ctx, func(tx *repository.Repository) error {
+		samples, err := tx.ListApiReturnSamples(ctx, id)
+		if err != nil {
 			return err
 		}
-		if ex.ExtUID != "" {
-			s.recordChange(model.SyncTypeExample, ex.ExtUID, a.ProjectID, ex.ID, model.SyncOpDelete, userID)
+		for _, ex := range samples {
+			if err := tx.DeleteApiReturnSample(ctx, ex.ID); err != nil {
+				return err
+			}
+			if ex.ExtUID != "" {
+				if _, err := s.appendChangeTx(ctx, tx, model.SyncTypeExample, ex.ExtUID, a.ProjectID, ex.ID, model.SyncOpDelete, userID, "web"); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	s.recordChange(model.SyncTypeAPI, a.ExtUID, a.ProjectID, a.ID, model.SyncOpDelete, userID)
-	return nil
+		vars, err := tx.ListVariables(ctx, repository.VariableFilter{ProjectID: a.ProjectID, Scope: model.VarScopeRequest, ApiID: id})
+		if err != nil {
+			return err
+		}
+		for _, v := range vars {
+			if err := tx.DeleteVariableCascade(ctx, v.ID); err != nil {
+				return err
+			}
+			if v.ExtUID != "" {
+				if _, err := s.appendChangeTx(ctx, tx, model.SyncTypeVariable, v.ExtUID, a.ProjectID, v.ID, model.SyncOpDelete, userID, "web"); err != nil {
+					return err
+				}
+			}
+		}
+		if err := tx.DeleteApi(ctx, id); err != nil {
+			return err
+		}
+		if a.ExtUID == "" {
+			return nil
+		}
+		_, err = s.appendChangeTx(ctx, tx, model.SyncTypeAPI, a.ExtUID, a.ProjectID, a.ID, model.SyncOpDelete, userID, "web")
+		return err
+	})
 }
 
 // ---- 回收站（恢复 / 彻底删除）----
@@ -394,8 +416,9 @@ func ensureTrashed[T any](items []T, isDeleted func(T) int8, name string) error 
 }
 
 // restoreAncestors 把条目所在分组中「已软删的祖先链」一并还原，返回还原的分组数。
-// 不还原祖先会导致条目还原后仍挂在已删目录下而不可见。
-func (s *Service) restoreAncestors(ctx context.Context, projectIDs, groupIDs []uint64) (int64, error) {
+// 不还原祖先会导致条目还原后仍挂在已删目录下而不可见；随分组被级联软删的分组变量
+// 一并还原并按 upsert 广播，否则分组回来了变量却永远缺失。
+func (s *Service) restoreAncestors(ctx context.Context, userID uint64, projectIDs, groupIDs []uint64) (int64, error) {
 	if len(groupIDs) == 0 {
 		return 0, nil
 	}
@@ -407,7 +430,44 @@ func (s *Service) restoreAncestors(ctx context.Context, projectIDs, groupIDs []u
 	if len(need) == 0 {
 		return 0, nil
 	}
-	return s.repo.RestoreGroups(ctx, need)
+	n, err := s.repo.RestoreGroups(ctx, need)
+	if err != nil {
+		return 0, err
+	}
+	// 先广播分组 upsert，再广播分组变量：客户端按「先目录后变量」处理，
+	// 否则目录已被本地移除时分组变量会因找不到父目录而被跳过。
+	byID := make(map[uint64]model.Group, len(groups))
+	for _, g := range groups {
+		byID[g.ID] = g
+	}
+	for _, id := range need {
+		if g, ok := byID[id]; ok && g.ExtUID != "" && g.Type == model.GroupTypeAPI {
+			s.recordChange(model.SyncTypeGroup, g.ExtUID, g.ProjectID, g.ID, model.SyncOpUpsert, userID)
+		}
+	}
+	if err := s.restoreGroupVariables(ctx, userID, need); err != nil {
+		return n, err
+	}
+	return n, nil
+}
+
+// restoreGroupVariables 还原随分组删除被级联软删的分组变量，并逐条广播 upsert。
+// 逐条还原：软删期间若又建了同名活跃变量，单条撞唯一索引只跳过该条，不让整个恢复失败。
+func (s *Service) restoreGroupVariables(ctx context.Context, userID uint64, groupIDs []uint64) error {
+	vars, err := s.repo.ListDeletedVariablesByGroups(ctx, groupIDs)
+	if err != nil || len(vars) == 0 {
+		return err
+	}
+	for _, v := range vars {
+		if rerr := s.repo.RestoreVariable(ctx, v.ID); rerr != nil {
+			log.Printf("restore group variable %d skipped: %v", v.ID, rerr)
+			continue
+		}
+		if v.ExtUID != "" {
+			s.recordChange(model.SyncTypeVariable, v.ExtUID, v.ProjectID, v.ID, model.SyncOpUpsert, userID)
+		}
+	}
+	return nil
 }
 
 // RestoreApis 从回收站恢复接口：需项目写权限，祖先分组一并还原。
@@ -431,7 +491,7 @@ func (s *Service) RestoreApis(ctx context.Context, userID uint64, typ int8, ids 
 	if err := s.ensureProjectsUpdate(ctx, userID, typ, projectIDs); err != nil {
 		return nil, err
 	}
-	groups, err := s.restoreAncestors(ctx, projectIDs, groupIDs)
+	groups, err := s.restoreAncestors(ctx, userID, projectIDs, groupIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -442,6 +502,20 @@ func (s *Service) RestoreApis(ctx context.Context, userID uint64, typ int8, ids 
 	// 恢复按 upsert 广播：客户端 applyUpsert 会把 Deleted 置回 false，条目自然复活。
 	for _, a := range items {
 		s.recordChange(model.SyncTypeAPI, a.ExtUID, a.ProjectID, a.ID, model.SyncOpUpsert, userID)
+	}
+	// 随接口被级联软删的请求级变量一并还原并广播（逐条跳过同名冲突）。
+	if rvars, rerr := s.repo.ListDeletedRequestVariablesByApis(ctx, ids); rerr != nil {
+		return nil, rerr
+	} else if len(rvars) > 0 {
+		for _, v := range rvars {
+			if rerr := s.repo.RestoreVariable(ctx, v.ID); rerr != nil {
+				log.Printf("restore request variable %d skipped: %v", v.ID, rerr)
+				continue
+			}
+			if v.ExtUID != "" {
+				s.recordChange(model.SyncTypeVariable, v.ExtUID, v.ProjectID, v.ID, model.SyncOpUpsert, userID)
+			}
+		}
 	}
 	return &dto.RestoreResult{Restored: n, Groups: groups}, nil
 }
@@ -760,7 +834,7 @@ func (s *Service) RestoreDocs(ctx context.Context, userID uint64, typ int8, ids 
 	if err := s.ensureProjectsUpdate(ctx, userID, typ, projectIDs); err != nil {
 		return nil, err
 	}
-	groups, err := s.restoreAncestors(ctx, projectIDs, groupIDs)
+	groups, err := s.restoreAncestors(ctx, userID, projectIDs, groupIDs)
 	if err != nil {
 		return nil, err
 	}

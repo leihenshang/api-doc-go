@@ -475,6 +475,7 @@ export default {
     createEnv: '+ New environment',
     searchPlaceholder: 'Search name / description',
     empty: 'No variables yet',
+    emptyNoGroups: 'No API folders yet; create an API folder under “APIs” first, then set folder variables here',
     owner: 'Owner',
     scopeLabel: 'Scope',
     scopeAll: 'All environments',

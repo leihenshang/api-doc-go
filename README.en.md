@@ -3,12 +3,12 @@
 # API-DOC-GO (Server)
 
 **API-DOC-GO** is a lightweight API documentation and collaboration tool. This repository is its **server + web collaboration side**: a Go (gin + gorm) backend and a Vue 3 frontend, with Markdown docs, projects and groups for organizing APIs, environments, import/export — plus **PAT authentication and incremental bidirectional sync** for the
-[desktop client](https://github.com/leihenshang/api-doc-go-client).
+[mygo desktop client](https://github.com/leihenshang/api-doc-mygo).
 
 | Repository | Purpose |
 |---|---|
 | **api-doc-go** (this repo) | Server + web: projects / members / permissions, APIs and docs, variables, import/export, PAT, sync, read-only sharing |
-| [api-doc-go-client](https://github.com/leihenshang/api-doc-go-client) | Desktop client: debug and author local collections (plain-text YAML), optionally bound to a project here for sync |
+| [api-doc-mygo](https://github.com/leihenshang/api-doc-mygo) | Desktop client: debug and author local collections (plain-text YAML), optionally bound to a project here for sync |
 | [api-doc-go-share](https://github.com/leihenshang/api-doc-go-share) | Rules shared by both sides: collection format, variable resolution, code generation, OpenAPI / Postman conversion, sync protocol |
 
 > The old PHP (`backend/`) and Vue2 (`front/`) code is kept for historical reference only. It is no longer maintained —
@@ -18,7 +18,7 @@
 
 - Markdown editing with live preview for APIs and docs, organized by project and group, with drag-to-reorder and a
   trash (batch restore / permanent delete)
-- API detail sections mirror the desktop client: params / headers / body (with field table and notes) / auth /
+- API detail sections mirror the mygo desktop client: params / headers / body (with field table and notes) / auth /
   request settings / scripts / assertions / response params / response examples
 - Multiple response examples rendered by `content_type`, response field documentation, API lifecycle (status + version)
 - Project members and permissions: owner / read-write / read-only, with a matrix down to "query / update / delete /
@@ -42,7 +42,7 @@ Project list:
 
 ![Projects](doc/web-ui-review-2026-10-18/screenshots/02-projects.png)
 
-API detail (tree on the left, sectioned view on the right — same information structure as the desktop client):
+API detail (tree on the left, sectioned view on the right — same information structure as the mygo desktop client):
 
 ![API detail](doc/web-ui-review-2026-10-18/screenshots/05-api-detail.png)
 
@@ -159,7 +159,7 @@ changes must ship matching up/down migrations (`TestMigrationsMatchModels` fails
 
 Full list and defaults live in `server/internal/config`. Precedence: built-in defaults < `config/config.yaml` < environment variables.
 
-## Working with the desktop client
+## Working with the mygo desktop client
 
 The client treats collections as local files; the server only provides collaboration and a change stream. Once bound,
 **one collection maps to one project** and syncs bidirectionally.
