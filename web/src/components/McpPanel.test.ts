@@ -85,6 +85,20 @@ describe('McpPanel', () => {
         w.unmount()
     })
 
+    // 回归：重新打开面板时 ensure 只返回 info（无明文），应自动走 reveal 回填，不能把输入框清空。
+    it('ensure 无明文时自动解密回填令牌（重新打开面板不清空）', async () => {
+        ensureMCPToken.mockResolvedValue({ code: 200, msg: '', data: { token: '', info: token } })
+        revealToken.mockResolvedValue({ code: 200, msg: '', data: { token: 'pat_existing_0001' } })
+        const w = mount(McpPanel)
+        await flushPromises()
+        expect(ensureMCPToken).toHaveBeenCalled()
+        expect(revealToken).toHaveBeenCalledWith(7)
+        expect((tokenInput(w).element as HTMLInputElement).value).toBe('pat_existing_0001')
+        // 示例里也应带上回填的令牌
+        expect(w.find('[data-testid="mcp.example"]').text()).toContain('Bearer pat_existing_0001')
+        w.unmount()
+    })
+
     it('眼睛图标切换输入框明文/密文', async () => {
         const w = mount(McpPanel)
         await flushPromises()

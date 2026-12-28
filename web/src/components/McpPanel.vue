@@ -32,10 +32,30 @@ async function loadToken(): Promise<void> {
   const res = await ensureMCPToken()
   if (res.code !== ErrCode.Success || !res.data) return
   token.value = res.data.info
-  if (res.data.token && !tokenValue.value) {
-    tokenValue.value = res.data.token
+  // 首次 ensure 返回明文；已存在令牌时 ensure 只回信息（无明文），
+  // 重新打开面板需要向服务端解密回填，否则输入框会是空的。
+  let raw = res.data.token ?? ''
+  if (!raw && token.value) raw = await revealTokenValue(token.value.id)
+  if (raw && !tokenValue.value) {
+    tokenValue.value = raw
     visible.value = true
   }
+}
+
+/** 调服务端解密令牌明文；失败返回空串并提示。 */
+async function revealTokenValue(id: number): Promise<string> {
+  if (revealing.value) return ''
+  revealing.value = true
+  try {
+    const res = await revealToken(id)
+    if (res.code === ErrCode.Success && res.data?.token) return res.data.token
+    message.error(res.msg || t('user.mcpTokenRevealFailed'))
+  } catch {
+    message.error(t('user.mcpTokenRevealFailed'))
+  } finally {
+    revealing.value = false
+  }
+  return ''
 }
 
 /** 生成：重新生成默认 MCP 令牌并填入输入框。 */
@@ -66,20 +86,8 @@ async function toggleReveal(): Promise<void> {
     return
   }
   if (!tokenValue.value && token.value) {
-    if (revealing.value) return
-    revealing.value = true
-    try {
-      const res = await revealToken(token.value.id)
-      if (res.code === ErrCode.Success && res.data?.token) {
-        tokenValue.value = res.data.token
-      } else {
-        message.error(res.msg || t('user.mcpTokenRevealFailed'))
-      }
-    } catch {
-      message.error(t('user.mcpTokenRevealFailed'))
-    } finally {
-      revealing.value = false
-    }
+    const raw = await revealTokenValue(token.value.id)
+    if (raw) tokenValue.value = raw
   }
   visible.value = true
 }
