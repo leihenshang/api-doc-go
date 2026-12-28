@@ -77,3 +77,30 @@ func (s *Service) ListLogs(ctx context.Context, userID uint64, userType int8, pr
 	}
 	return page.NewResult(items, total, q), nil
 }
+
+// RecordMCPCall 写一条 MCP 调用记录（旁路审计：写失败不影响主流程）。
+// 只记录摘要字段，不记录参数与返回正文，避免敏感值落进审计。
+func (s *Service) RecordMCPCall(ctx context.Context, userID, tokenID uint64, tool, group string, ok, readOnly bool, durationMs int64) {
+	okv, ro := model.MCPCallFailed, model.MCPCallNotRead
+	if ok {
+		okv = model.MCPCallOK
+	}
+	if readOnly {
+		ro = model.MCPCallIsRead
+	}
+	_ = s.repo.CreateMCPCallLog(ctx, &model.MCPCallLog{
+		UserID: userID, TokenID: tokenID, ToolName: tool, GroupName: group,
+		OK: okv, ReadOnly: ro, DurationMs: durationMs,
+	})
+}
+
+// ListMCPCallLogs 分页查询当前用户的 MCP 调用记录（按 id 倒序，最新在前）。
+// token_id > 0 时限定某枚令牌；group 为 read/write/send；tool 按工具名子串匹配；ok < 0 表示不过滤。
+func (s *Service) ListMCPCallLogs(ctx context.Context, userID, tokenID uint64, group, tool string, ok int8, q page.Query) (page.Result[model.MCPCallLog], error) {
+	q.Normalize()
+	items, total, err := s.repo.ListMCPCallLogs(ctx, userID, tokenID, group, tool, ok, q)
+	if err != nil {
+		return page.Result[model.MCPCallLog]{}, err
+	}
+	return page.NewResult(items, total, q), nil
+}

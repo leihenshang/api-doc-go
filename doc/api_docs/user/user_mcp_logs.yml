@@ -1,0 +1,47 @@
+info:
+  name: 用户_MCP调用记录
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{host}}/api/user/mcp/logs"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 分页查询当前用户的 MCP 调用记录（按令牌归属用户隔离，不记录参数与返回值）
+
+  ## 请求 URI
+  - `/api/user/mcp/logs`
+
+  ## 请求方式
+  - GET
+
+  ## 鉴权
+  - 请求头 `Authorization: Bearer <JWT>`
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |token_id|否|uint|限定某枚令牌|
+  |group|否|string|工具分组 read / write|
+  |tool|否|string|工具名子串|
+  |ok|否|int|1 成功 / 0 失败；缺省不过滤|
+  |page_num|否|int|页码，默认 1|
+  |page_size|否|int|每页条数，默认 10，上限 200|
+
+  ## 统一响应
+  - `{ "code": 200, "data": { "items": [ { "id", "user_id", "token_id", "tool_name", "group_name", "ok", "is_readonly", "duration_ms", "create_time" } ], "total", "pageNum", "pageSize", "pageTotal" } }`
+
+  ## 备注
+  - 仅返回当前登录用户自己的调用记录；每次 /mcp 的 tools/call（含被只读令牌拒绝的调用）都会写入一条摘要。
+  - 只记录工具名、分组、结果与耗时，不落参数与返回正文，避免敏感值进入审计表。

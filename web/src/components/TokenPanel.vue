@@ -34,6 +34,7 @@ const scopeOptions = [
   { label: t('user.tokenScopeSync'), value: 'sync' },
   { label: t('user.tokenScopeMcp'), value: 'mcp' },
   { label: t('user.tokenScopeAll'), value: 'all' },
+  { label: t('user.tokenScopeStar'), value: '*' },
 ]
 
 const plainOf = (row: UserToken): string => plainCache.value[row.id] ?? ''
@@ -136,6 +137,7 @@ function remove(row: UserToken): void {
     },
   })
 }
+
 
 onMounted(load)
 </script>
@@ -278,6 +280,10 @@ onMounted(load)
 
 .days {
   width: 140px;
+}
+
+.mcp-mode-select {
+  width: 104px;
 }
 
 .pat-cell {

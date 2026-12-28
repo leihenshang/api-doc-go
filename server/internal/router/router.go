@@ -120,6 +120,13 @@ func registerRoutes(g *gin.RouterGroup, h *handler.Handler, entitySeg string) {
 		u.GET("/token", h.ListTokens)
 		u.DELETE("/token", h.RevokeToken)
 		u.GET("/token/reveal", h.RevealToken)
+		u.POST("/token/mcp/ensure", h.EnsureMCPToken)
+		u.POST("/token/mcp/regenerate", h.RegenerateMCPToken)
+		// MCP 调用记录（当前用户，分页）
+		u.GET("/mcp/logs", h.ListMCPCallLogs)
+		// 我负责（拥有）的项目及其 MCP 读写权限
+		u.GET("/mcp/projects", h.ListOwnedProjects)
+		u.PUT("/mcp/project", h.SetProjectMCPMode)
 		// 根管理员：用户与集合权限管理
 		u.POST("/admin/create", h.AdminCreateUser)
 		u.POST("/admin/reset-pwd", h.AdminResetUserPwd)

@@ -14,6 +14,20 @@ type Project struct {
 	// Defaults 集合级公共请求头/认证（JSON 文本，形如 {"headers":[{name,value,enabled}],"auth":{...}}）。
 	// 服务端是唯一权威（客户端只读镜像）：客户端发送时在「请求未覆盖」的前提下套用。
 	Defaults string `gorm:"column:defaults;type:text" json:"defaults"`
+	// MCPMode 项目级 MCP 访问权限：0=读写（默认）、1=只读、2=关闭（读写工具均不可用）。
+	MCPMode int8 `gorm:"column:mcp_mode;not null;default:0" json:"mcp_mode"`
+}
+
+// 项目级 MCP 访问权限取值（project.mcp_mode）。
+const (
+	ProjectMCPReadWrite int8 = 0 // 读写（默认）
+	ProjectMCPReadOnly  int8 = 1 // 只读：写入工具被拒（READ_ONLY）
+	ProjectMCPOff       int8 = 2 // 关闭：读写工具均被拒（READ_ONLY）
+)
+
+// IsValidProjectMCPMode 判断项目级 MCP 权限取值是否合法。
+func IsValidProjectMCPMode(mode int8) bool {
+	return mode == ProjectMCPReadWrite || mode == ProjectMCPReadOnly || mode == ProjectMCPOff
 }
 
 // TableName 指定表名。

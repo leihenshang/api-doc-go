@@ -1,6 +1,6 @@
 // 用户/鉴权接口。
 import type { ApiResponse } from '@/types/api'
-import type { CreateTokenResp, LoginResult, Page, User, UserToken } from '@/types/entities'
+import type { CreateTokenResp, LoginResult, MCPCallLog, Page, Project, User, UserToken } from '@/types/entities'
 import { del, get, post, put } from './http'
 
 export interface LoginPayload {
@@ -46,7 +46,7 @@ export function updatePwd(payload: { old_pwd: string; pwd: string; re_pwd: strin
 
 // ---- 个人访问令牌（PAT，S7）：供桌面客户端同步鉴权；明文仅创建时返回一次。 ----
 
-/** 创建 PAT。days=0 表示不过期；scopes 目前仅存不校验（建议填 sync）。 */
+/** 创建 PAT。days=0 表示不过期；scopes 为 sync / mcp / all / *（* 表示全部权限）。 */
 export function createToken(payload: { name: string; scopes?: string; days?: number }): Promise<ApiResponse<CreateTokenResp>> {
     return post<CreateTokenResp>('/user/token', payload)
 }
@@ -64,6 +64,41 @@ export function revealToken(id: number): Promise<ApiResponse<{ token: string }>>
 /** 删除指定 PAT（物理删除，不可恢复；客户端将无法再用它同步）。 */
 export function deleteToken(id: number): Promise<ApiResponse<null>> {
     return del<null>('/user/token', { id })
+}
+
+/** 确保并返回本人默认 MCP 令牌（无则自动创建，作用域 *）。首次创建返回明文。 */
+export function ensureMCPToken(): Promise<ApiResponse<CreateTokenResp>> {
+    return post<CreateTokenResp>('/user/token/mcp/ensure', undefined)
+}
+
+/** 重新生成本人默认 MCP 令牌（旧 MCP 令牌失效，返回新明文）。 */
+export function regenerateMCPToken(): Promise<ApiResponse<CreateTokenResp>> {
+    return post<CreateTokenResp>('/user/token/mcp/regenerate', undefined)
+}
+
+/** 我负责（拥有）的项目及其 MCP 访问权限（mcp_mode：0 读写 / 1 只读 / 2 关闭）。 */
+export function listOwnedProjects(): Promise<ApiResponse<Project[]>> {
+    return get<Project[]>('/user/mcp/projects')
+}
+
+/** 按项目设置 MCP 访问权限（mcp_mode：0 读写 / 1 只读 / 2 关闭）。 */
+export function setProjectMCPMode(payload: { project_id: number; mcp_mode: number }): Promise<ApiResponse<Project>> {
+    return put<Project>('/user/mcp/project', payload)
+}
+
+/** MCP 调用记录过滤条件（不传 token_id 为全部令牌；ok 缺省不过滤）。 */
+export interface MCPLogQuery {
+    token_id?: number
+    group?: string
+    tool?: string
+    ok?: number
+    page_num?: number
+    page_size?: number
+}
+
+/** 分页查询当前用户的 MCP 调用记录。 */
+export function listMCPLogs(params: MCPLogQuery): Promise<ApiResponse<Page<MCPCallLog>>> {
+    return get<Page<MCPCallLog>>('/user/mcp/logs', params as Record<string, unknown>)
 }
 
 // ---- 根管理员：用户管理与集合权限管理（仅超管可用） ----

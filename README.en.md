@@ -167,7 +167,9 @@ and write platform data. **Permissions are the existing ones**: the caller ident
 tool calls the service layer with that identity, so project permission bits apply. Platform administration (user
 management, permission management, system settings, PAT management) is **not exposed**.
 
-1. In the web app open "Personal center → Personal access tokens" and create a token with **scope = MCP** (`pat_...`).
+1. In the web app open "Personal center → MCP": the token is an input box. The panel ensures one default MCP token
+   (scope `*`, one per user) and fills it in; you can also type your own token or click "Generate" to regenerate it.
+   The eye icon toggles plain/masked text; the configuration example below is JSON-highlighted and copy-ready.
 2. Client configuration:
 
 ```json
@@ -187,7 +189,13 @@ browser requests that carry an `Origin` must be listed in `MCP_ORIGINS`; only `s
 REST API, so an `mcp` token cannot reach admin endpoints; sensitive variables are returned masked only; every tool
 enforces the caller's `query/create/update/delete` bits (non-members and read-only members get `FORBIDDEN`);
 delete tools carry `destructiveHint` annotations.
-4. Tool list (see `tools/list`): project/group reads, API/doc reads and search, variable/environment reads and
+4. **Per-project access**: in "Personal center → MCP" configure each project you lead (`project.mcp_mode`; only the
+   project leader or an admin can change it). The main switch is on (= read/write) by default and off (= read-only);
+   "Disable MCP for this project" turns MCP off entirely (both read and write tools return `READ_ONLY`). Permission is
+   no longer tied to the token.
+5. **Call logs**: every `tools/call` (including rejections by a read-only token) writes an `mcp_call_log` summary (tool
+   name, group, result, duration; no arguments or results), browsable and filterable under "Personal center → MCP".
+6. Tool list (see `tools/list`): project/group reads, API/doc reads and search, variable/environment reads and
 maintenance, field mappings, OpenAPI export, and more.
 
 ## Working with the mygo desktop client

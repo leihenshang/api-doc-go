@@ -78,3 +78,28 @@ type UserToken struct {
 
 // TableName 指定表名。
 func (UserToken) TableName() string { return "user_token" }
+
+// MCP 调用记录状态（mcp_call_log.ok / is_readonly）。
+const (
+	MCPCallFailed  int8 = 0
+	MCPCallOK      int8 = 1
+	MCPCallIsRead  int8 = 1
+	MCPCallNotRead int8 = 0
+)
+
+// MCPCallLog MCP 调用记录：每次 /mcp 请求（协议方法或 tools/call）的审计摘要。
+// 不记录参数与返回正文，避免把令牌/敏感值落进审计表。
+type MCPCallLog struct {
+	ID         uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID     uint64    `gorm:"column:user_id;not null;index" json:"user_id"`
+	TokenID    uint64    `gorm:"column:token_id;not null;index" json:"token_id"`
+	ToolName   string    `gorm:"column:tool_name;size:100;not null;default:''" json:"tool_name"`
+	GroupName  string    `gorm:"column:group_name;size:20;not null;default:''" json:"group_name"`
+	OK         int8      `gorm:"column:ok;not null;default:0" json:"ok"`
+	ReadOnly   int8      `gorm:"column:is_readonly;not null;default:0" json:"is_readonly"`
+	DurationMs int64     `gorm:"column:duration_ms;not null;default:0" json:"duration_ms"`
+	CreateTime time.Time `gorm:"column:create_time;autoCreateTime" json:"create_time"`
+}
+
+// TableName 指定表名。
+func (MCPCallLog) TableName() string { return "mcp_call_log" }

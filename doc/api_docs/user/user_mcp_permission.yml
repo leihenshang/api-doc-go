@@ -1,0 +1,46 @@
+info:
+  name: 用户_MCP项目权限
+  type: http
+  seq: 7
+
+http:
+  method: PUT
+  url: "{{host}}/api/user/mcp/project"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 按项目设置 MCP 访问权限（0 读写 / 1 只读 / 2 关闭，仅项目负责人/管理员）；只读拒绝写工具，关闭拒绝读写工具
+
+  ## 请求 URI
+  - `GET /api/user/mcp/projects` 我负责（拥有）的项目及 MCP 访问权限
+  - `PUT /api/user/mcp/project` 设置某项目的 MCP 访问权限
+
+  ## 请求方式
+  - PUT
+
+  ## 鉴权
+  - 请求头 `Authorization: Bearer <JWT>`
+
+  ## 请求参数（PUT）
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |project_id|是|uint|项目 id|
+  |mcp_mode|是|int|0 读写（默认）/ 1 只读（写工具被拒）/ 2 关闭（读写工具均被拒）|
+
+  ## 统一响应
+  - `{ "code": 200, "data": { ...project, "mcp_mode": 0|1|2 } }`
+
+  ## 备注
+  - 仅项目负责人（is_leader=1）或管理员可改，其他人返回 403。
+  - 只读项目写工具返回 `READ_ONLY`，读工具正常；关闭项目读写工具均返回 `READ_ONLY`；新建项目（create_project）不受已有项目开关限制。
+  - 个人中心 MCP 面板主开关默认开启=读写、关闭=只读，另有「关闭该项目 MCP」开关进入关闭态。
+  - MCP 读写权限不再挂在令牌上；默认 MCP 令牌由 `POST /api/user/token/mcp/ensure` 自动确保（作用域 `*`）。

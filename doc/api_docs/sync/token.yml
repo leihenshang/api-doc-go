@@ -25,9 +25,14 @@ docs: |-
   - `GET /api/user/token` 列表
   - `GET /api/user/token/reveal?id={id}` 查看本人令牌明文（服务端解密）
   - `DELETE /api/user/token?id={id}` 删除（物理删除，不可恢复）
+  - `POST /api/user/token/mcp/ensure` 确保并返回本人默认 MCP 令牌（作用域 `*`，无则自动创建；首次返回明文）
+  - `POST /api/user/token/mcp/regenerate` 重新生成默认 MCP 令牌（旧 MCP 令牌失效，返回新明文）
+  - `GET /api/user/mcp/projects` 我负责（拥有）的项目及 MCP 访问权限（`mcp_mode`：0 读写 / 1 只读 / 2 关闭）
+  - `PUT /api/user/mcp/project` 按项目设置 MCP 访问权限（body：`{ "project_id": 1, "mcp_mode": 0|1|2 }`）
+  - `GET /api/user/mcp/logs` 当前用户 MCP 调用记录（见 user_mcp_logs.yml）
 
   ## 请求方式
-  - POST / GET / DELETE
+  - POST / GET / DELETE / PUT
 
   ## 鉴权
   - 请求头 `Authorization: Bearer <JWT>`
@@ -36,11 +41,11 @@ docs: |-
   |参数名|必选|类型|说明|
   |:--|:--|:--|:--|
   |name|是|string|令牌名称|
-  |scopes|string|string|作用域（预留）|
-  |days|int|int|有效天数（0 = 不过期）|
+  |scopes|否|string|作用域：sync / mcp / all / *（逗号分隔，* 与 all 等价全部权限；空=旧语义兼容）|
+  |days|否|int|有效天数（0 = 不过期）|
 
   ## 统一响应
-  - POST：`{ "code": 200, "data": { "token": "pat_...", "info": { ... } } }`
+  - POST：`{ "code": 200, "data": { "token": "pat_...", "info": { "id", "name", "scopes", ... } } }`
   - GET：`{ "code": 200, "data": [ { "id", "name", "expire_at", "revoked", ... } ] }`
   - GET reveal：`{ "code": 200, "data": { "token": "pat_..." } }`
   - DELETE：`{ "code": 200, "data": null }`
@@ -49,3 +54,5 @@ docs: |-
   - 落库存 sha256(token) 供鉴权 + AES-256-GCM 密文（token_cipher，密钥派生自 JWT_SECRET）供回显；明文不落明文。
   - 旧令牌 token_cipher 为空：reveal 返回 `该令牌未保存明文（旧令牌），请删除后重新创建`。
   - 客户端用 `Authorization: Bearer <PAT>` 调用 `/api/sync/*`。
+  - MCP 访问权限按**项目**配置（project.mcp_mode，0 读写 / 1 只读 / 2 关闭，仅项目负责人/管理员可改）：只读项目写工具被拒（READ_ONLY），关闭项目读写工具均被拒（READ_ONLY）；令牌本身不携带读写权限。
+  - 默认 MCP 令牌作用域为 `*`，每人仅需一枚（`/api/user/token/mcp/ensure` 自动确保）。

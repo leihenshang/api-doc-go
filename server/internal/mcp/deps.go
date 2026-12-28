@@ -29,10 +29,19 @@ func NewToolset(svc *service.Service, userID uint64, typ int8) *Toolset {
 
 // Tools 返回全部注册工具。这里刻意**不包含**用户管理、权限管理、PAT/令牌管理、
 // 系统设置、管理员接口等平台管理功能：它们不是项目业务数据，MCP 一律不开放。
+// 项目级 MCP 访问权限（project.mcp_mode）：读工具在项目「关闭」时被拒，写工具在「只读/关闭」时被拒。
 func (t *Toolset) Tools() []Tool {
 	out := make([]Tool, 0, 40)
-	out = append(out, t.readTools()...)
-	out = append(out, t.writeTools()...)
+	reads := t.readTools()
+	for i := range reads {
+		reads[i].Handler = t.wrapReadGuard(reads[i].Name, reads[i].Handler)
+	}
+	out = append(out, reads...)
+	writes := t.writeTools()
+	for i := range writes {
+		writes[i].Handler = t.wrapWriteGuard(writes[i].Name, writes[i].Handler)
+	}
+	out = append(out, writes...)
 	return out
 }
 

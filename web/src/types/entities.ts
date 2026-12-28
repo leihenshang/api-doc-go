@@ -30,6 +30,8 @@ export interface Project extends BaseEntity {
   type: string
   /** 是否允许桌面客户端写入（S14）；false = 客户端只能拉取、推送被拒。 */
   client_write_enabled?: boolean | null
+  /** 项目级 MCP 访问权限：0=读写（默认）、1=只读、2=关闭。 */
+  mcp_mode?: number
 }
 
 export interface MemberView {
@@ -350,10 +352,26 @@ export interface ProxySendResp {
 export interface UserToken {
   id: number
   name: string
+  /** 作用域：sync / mcp / all / *（* 为全部权限）。 */
   scopes: string
   expire_at: string
   last_used: string
   revoked: number
+  create_time: string
+}
+
+/** MCP 调用记录（按令牌归属用户隔离，不记录参数与返回正文）。 */
+export interface MCPCallLog {
+  id: number
+  user_id: number
+  token_id: number
+  tool_name: string
+  group_name: string
+  /** 1 成功 / 0 失败 */
+  ok: number
+  /** 1 只读工具 / 0 写入类工具 */
+  is_readonly: number
+  duration_ms: number
   create_time: string
 }
 

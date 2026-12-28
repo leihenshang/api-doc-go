@@ -408,3 +408,33 @@ func (r *Repository) ListLogs(ctx context.Context, projectID, objectID uint64, t
 	err = db.Order("id DESC").Limit(q.PageSize).Offset(q.Offset()).Find(&items).Error
 	return items, total, err
 }
+
+// CreateMCPCallLog 落一条 MCP 调用记录。
+func (r *Repository) CreateMCPCallLog(ctx context.Context, e *model.MCPCallLog) error {
+	return r.db.WithContext(ctx).Create(e).Error
+}
+
+// ListMCPCallLogs 分页查询某用户的 MCP 调用记录；可按令牌、分组、工具关键词、结果过滤。
+// 只允许本人范围（user_id 由调用方固定为当前登录用户），避免越权查看他人调用。
+func (r *Repository) ListMCPCallLogs(ctx context.Context, userID, tokenID uint64, group, tool string, ok int8, q page.Query) ([]model.MCPCallLog, int64, error) {
+	db := r.db.WithContext(ctx).Where("user_id = ?", userID)
+	if tokenID > 0 {
+		db = db.Where("token_id = ?", tokenID)
+	}
+	if group != "" {
+		db = db.Where("group_name = ?", group)
+	}
+	if tool != "" {
+		db = db.Where("tool_name LIKE ?", "%"+tool+"%")
+	}
+	if ok >= 0 {
+		db = db.Where("ok = ?", ok)
+	}
+	var total int64
+	if err := db.Model(&model.MCPCallLog{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var items []model.MCPCallLog
+	err := db.Order("id DESC").Limit(q.PageSize).Offset(q.Offset()).Find(&items).Error
+	return items, total, err
+}

@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // supportedProtocols 是服务端实现的 MCP 协议版本（客户端请求其中之一时回显其版本，
@@ -74,6 +75,8 @@ const (
 	CodeInvalidArg = "INVALID_ARG"
 	CodeForbidden  = "FORBIDDEN"
 	CodeFailed     = "FAILED"
+	// CodeReadOnly 令牌或调用方设置只拒绝了写操作（令牌只读模式）。
+	CodeReadOnly = "READ_ONLY"
 )
 
 // toolErr 构造工具错误。
@@ -87,10 +90,24 @@ type Server struct {
 	// Origins 为允许的浏览器 Origin 白名单（空 = 拒绝所有浏览器跨域调用；
 	// 无 Origin 头的非浏览器客户端不受限）。
 	Origins []string
+	// OnCall 是可选调用记录回调：每次 tools/call（成功、失败或被拒绝）都会回调一次。
+	// 不记录参数与返回值，仅包含工具名、分组、结果与耗时，避免敏感内容进入审计。
+	OnCall func(event CallEvent)
 
 	mu    sync.RWMutex
 	tools []Tool
 	byNam map[string]Tool
+}
+
+// CallEvent 汇总一次工具调用的审计摘要，供外层写 MCP 调用记录。
+type CallEvent struct {
+	ToolName   string
+	Group      string
+	ReadOnly   bool
+	OK         bool
+	DurationMs int64
+	// TokenDenied 表示不是业务失败而是被项目只读/权限拒绝。
+	TokenDenied bool
 }
 
 // NewServer 构造空工具表的 MCP 服务。
@@ -109,11 +126,14 @@ func (s *Server) SetTools(tools []Tool) {
 	}
 }
 
-// Tools 返回当前注册的工具（按名称排序，稳定输出）。
+// Tools 返回当前注册并可见的工具（按名称排序，稳定输出）。
 func (s *Server) Tools() []Tool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := append([]Tool(nil), s.tools...)
+	out := make([]Tool, 0, len(s.tools))
+	for _, t := range s.tools {
+		out = append(out, t)
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
@@ -201,7 +221,9 @@ func (s *Server) initialize(params json.RawMessage) map[string]any {
 }
 
 // callTool 解析参数并调用工具，返回 MCP tools/call 结果（content + structuredContent）。
+// 项目级只读拦截在工具 Handler 内完成（返回 READ_ONLY 工具错误），并通知 OnCall 记录本次调用。
 func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rpcError) {
+	started := time.Now()
 	var p struct {
 		Name      string         `json:"name"`
 		Arguments map[string]any `json:"arguments"`
@@ -213,16 +235,35 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 	tool, ok := s.byNam[p.Name]
 	s.mu.RUnlock()
 	if !ok {
+		s.notifyCall(CallEvent{ToolName: p.Name, OK: false})
 		return nil, &rpcError{Code: -32602, Message: "tool not available: " + p.Name}
 	}
 	if p.Arguments == nil {
 		p.Arguments = map[string]any{}
 	}
 	text, err := tool.Handler(ctx, p.Arguments)
+	denied := false
+	if err != nil {
+		var te *ToolError
+		if errors.As(err, &te) && te.Code == CodeReadOnly {
+			denied = true
+		}
+	}
+	s.notifyCall(CallEvent{
+		ToolName: tool.Name, Group: tool.Group, ReadOnly: tool.ReadOnly,
+		OK: err == nil, DurationMs: time.Since(started).Milliseconds(), TokenDenied: denied,
+	})
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
 	return toolTextResult(text), nil
+}
+
+// notifyCall 通知外部记录一次调用（nil 回调时为空操作）。
+func (s *Server) notifyCall(ev CallEvent) {
+	if s.OnCall != nil {
+		s.OnCall(ev)
+	}
 }
 
 // toolTextResult 包装工具成功结果：text 内容，若可解析为 JSON 则同时给 structuredContent。

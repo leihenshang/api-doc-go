@@ -107,6 +107,7 @@ func entities() []any {
 		&model.ChangeLog{},
 		&model.SyncOp{},
 		&model.UserToken{},
+		&model.MCPCallLog{},
 		// 内容快照（RM-05）
 		&model.ContentSnapshot{},
 	}
