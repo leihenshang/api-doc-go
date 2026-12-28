@@ -151,6 +151,19 @@ func (s *Service) ListVariables(ctx context.Context, userID uint64, typ int8, q 
 	return views, nil
 }
 
+// GetVariable 读取单个变量视图（敏感值只回掩码）；需所属项目读权限。
+func (s *Service) GetVariable(ctx context.Context, userID uint64, typ int8, id uint64) (*VarView, error) {
+	v, err := s.repo.GetVariable(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureProjectPermission(ctx, userID, typ, v.ProjectID, model.PermQuery); err != nil {
+		return nil, err
+	}
+	view := maskVariable(*v)
+	return &view, nil
+}
+
 // UpdateVariable 修改变量（作用域不可变更）。
 func (s *Service) UpdateVariable(ctx context.Context, userID uint64, typ int8, req dto.VariableReq) (*VarView, error) {
 	old, err := s.repo.GetVariable(ctx, req.ID)

@@ -149,8 +149,33 @@ bash scripts/check.sh
 | `BACKUP_ENCRYPT_KEY` / `BACKUP_PG_DUMP` | 备份加密口令（非空则备份落盘前 AES-256-GCM 加密，文件名加 `.enc`）；`pg_dump` 路径（留空从 PATH 查找） | 空 / 空 |
 | `LOG_RETENTION_DAYS` | 操作日志保留天数 | `70` |
 | `RATE_LIMIT_PER_MIN` / `AUTH_RATE_LIMIT_PER_MIN` | 全局限流与登录/注册限流（每 IP 每分钟，0 = 关闭） | 见 `internal/config` |
+| `MCP_ORIGINS` | 允许调用 `/mcp` 的浏览器 Origin 白名单（逗号分隔）；留空 = 拒绝所有带 Origin 的请求（非浏览器客户端不受限） | 空 |
 
 完整变量与默认值见 `server/internal/config`。配置优先级：内置默认值 < `config/config.yaml` < 环境变量。
+
+## MCP（AI 工具调用）
+
+Web 服务提供 MCP（Model Context Protocol）端点 `POST /mcp`，AI 工具可经 JSON-RPC 2.0 读写本平台业务数据。
+**权限完全复用现有体系**：调用者身份来自令牌所属用户，每个工具都以该身份调用 service，受项目权限位约束；
+用户管理、权限管理、系统设置、PAT/令牌管理等平台管理功能**不开放**（不在工具列表中）。
+
+1. 在 Web「个人中心 → 个人访问令牌」创建一个 **作用域 = MCP** 的令牌（`pat_...`）。
+2. 客户端配置示例：
+
+```json
+{
+  "mcpServers": {
+    "api-doc-go": {
+      "type": "http",
+      "url": "http://localhost:9090/mcp",
+      "headers": { "Authorization": "Bearer pat_你的MCP令牌" }
+    }
+  }
+}
+```
+
+3. 安全边界：`/mcp` 只接受带 `mcp` 作用域的 PAT（JWT 登录态与 `sync` 令牌均不可）；带 `Origin` 的浏览器请求需在 `MCP_ORIGINS` 白名单内；仅 `sync`/`all` 作用域的令牌才可访问普通 REST 接口，`mcp` 令牌不能反向调用管理类 REST；敏感变量只返回掩码（不提供明文回显），所有工具按调用者对项目的 `query/create/update/delete` 权限位校验，非成员与只读成员写一律 `FORBIDDEN`。
+4. 工具清单（`tools/list` 可查）：项目与分组读取、接口/文档读取与检索、变量与环境的读取/维护、字段映射维护、OpenAPI 导出等；删除类工具带 `destructiveHint` 注解。
 
 ## 与桌面客户端联动
 

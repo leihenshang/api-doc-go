@@ -156,8 +156,39 @@ changes must ship matching up/down migrations (`TestMigrationsMatchModels` fails
 | `BACKUP_ENCRYPT_KEY` / `BACKUP_PG_DUMP` | Backup passphrase (when set, backups are AES-256-GCM encrypted before writing, `.enc` suffix); `pg_dump` path (from `PATH` when empty) | empty / empty |
 | `LOG_RETENTION_DAYS` | Operation log retention in days | `70` |
 | `RATE_LIMIT_PER_MIN` / `AUTH_RATE_LIMIT_PER_MIN` | Global and login/register rate limits (per IP per minute, `0` = off) | see `internal/config` |
+| `MCP_ORIGINS` | Comma-separated browser Origin allowlist for `/mcp`; empty = reject every request that carries an Origin (non-browser clients are unaffected) | empty |
 
 Full list and defaults live in `server/internal/config`. Precedence: built-in defaults < `config/config.yaml` < environment variables.
+
+## MCP (AI tool calls)
+
+The web service exposes an MCP (Model Context Protocol) endpoint at `POST /mcp`; AI tools talk JSON-RPC 2.0 to read
+and write platform data. **Permissions are the existing ones**: the caller identity comes from the token owner and every
+tool calls the service layer with that identity, so project permission bits apply. Platform administration (user
+management, permission management, system settings, PAT management) is **not exposed**.
+
+1. In the web app open "Personal center → Personal access tokens" and create a token with **scope = MCP** (`pat_...`).
+2. Client configuration:
+
+```json
+{
+  "mcpServers": {
+    "api-doc-go": {
+      "type": "http",
+      "url": "http://localhost:9090/mcp",
+      "headers": { "Authorization": "Bearer pat_your_mcp_token" }
+    }
+  }
+}
+```
+
+3. Security boundaries: `/mcp` only accepts PATs with the `mcp` scope (JWT sessions and `sync` tokens are refused);
+browser requests that carry an `Origin` must be listed in `MCP_ORIGINS`; only `sync`/`all` tokens can call the regular
+REST API, so an `mcp` token cannot reach admin endpoints; sensitive variables are returned masked only; every tool
+enforces the caller's `query/create/update/delete` bits (non-members and read-only members get `FORBIDDEN`);
+delete tools carry `destructiveHint` annotations.
+4. Tool list (see `tools/list`): project/group reads, API/doc reads and search, variable/environment reads and
+maintenance, field mappings, OpenAPI export, and more.
 
 ## Working with the mygo desktop client
 

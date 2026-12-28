@@ -81,3 +81,60 @@ func TestVerifyTokenUpgradesLegacyHash(t *testing.T) {
 		t.Fatalf("升级后应仍可校验: %v", err)
 	}
 }
+
+// TestTokenScopeIsolation 作用域隔离：mcp 令牌不能访问普通接口，sync 令牌不能访问 MCP，
+// all/空作用域（旧令牌）两边都可用，非法作用域拒绝创建。
+func TestTokenScopeIsolation(t *testing.T) {
+	t.Parallel()
+	f := newVarFixture(t)
+	ctx := context.Background()
+
+	mcpTok, err := f.s.CreateToken(ctx, f.admin.ID, &CreateTokenReq{Name: "mcp-only", Scopes: TokenScopeMCP})
+	if err != nil {
+		t.Fatalf("CreateToken mcp: %v", err)
+	}
+	if _, _, err := f.s.VerifyMCPToken(ctx, mcpTok.Token); err != nil {
+		t.Fatalf("mcp 令牌应可通过 MCP 校验: %v", err)
+	}
+	if _, _, err := f.s.VerifyToken(ctx, mcpTok.Token); err == nil {
+		t.Fatal("mcp 令牌不应能调用普通 REST 接口")
+	}
+
+	syncTok, err := f.s.CreateToken(ctx, f.admin.ID, &CreateTokenReq{Name: "sync-only", Scopes: TokenScopeSync})
+	if err != nil {
+		t.Fatalf("CreateToken sync: %v", err)
+	}
+	if _, _, err := f.s.VerifyToken(ctx, syncTok.Token); err != nil {
+		t.Fatalf("sync 令牌应可通过普通校验: %v", err)
+	}
+	if _, _, err := f.s.VerifyMCPToken(ctx, syncTok.Token); err == nil {
+		t.Fatal("sync 令牌不应能调用 MCP")
+	}
+
+	allTok, err := f.s.CreateToken(ctx, f.admin.ID, &CreateTokenReq{Name: "all", Scopes: TokenScopeAll})
+	if err != nil {
+		t.Fatalf("CreateToken all: %v", err)
+	}
+	if _, _, err := f.s.VerifyToken(ctx, allTok.Token); err != nil {
+		t.Fatalf("all 令牌应可访问 REST: %v", err)
+	}
+	if _, _, err := f.s.VerifyMCPToken(ctx, allTok.Token); err != nil {
+		t.Fatalf("all 令牌应可访问 MCP: %v", err)
+	}
+
+	// 旧令牌（scopes 为空）默认兼容普通接口，但 MCP 要求显式 mcp 作用域
+	legacyTok, err := f.s.CreateToken(ctx, f.admin.ID, &CreateTokenReq{Name: "legacy"})
+	if err != nil {
+		t.Fatalf("CreateToken legacy: %v", err)
+	}
+	if _, _, err := f.s.VerifyToken(ctx, legacyTok.Token); err != nil {
+		t.Fatalf("空作用域旧令牌应兼容 REST: %v", err)
+	}
+	if _, _, err := f.s.VerifyMCPToken(ctx, legacyTok.Token); err == nil {
+		t.Fatal("未显式开启 mcp 的令牌不应能调用 MCP")
+	}
+
+	if _, err := f.s.CreateToken(ctx, f.admin.ID, &CreateTokenReq{Name: "bad", Scopes: "sync,bogus"}); err == nil {
+		t.Fatal("非法作用域应拒绝创建")
+	}
+}

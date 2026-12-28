@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 个人访问令牌（PAT）管理：创建 / 列表 / 查看明文 / 删除。供桌面客户端同步鉴权（S7）。
+// 个人访问令牌（PAT）管理：创建 / 列表 / 查看明文 / 删除。供桌面客户端同步（sync）与 MCP AI 工具（mcp）鉴权。
 // 明文由服务端 AES-256-GCM 加密存储（S15）：眼睛查看时调 /api/user/token/reveal 解密，
 // 明文只在当前会话内存缓存（换浏览器/重开仍可再次查看），不落 localStorage。
 import { createToken, deleteToken, listTokens, revealToken } from '@/api/auth'
@@ -32,6 +32,7 @@ const revealingId = ref(0)
 
 const scopeOptions = [
   { label: t('user.tokenScopeSync'), value: 'sync' },
+  { label: t('user.tokenScopeMcp'), value: 'mcp' },
   { label: t('user.tokenScopeAll'), value: 'all' },
 ]
 

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"apidoc/internal/model"
@@ -59,6 +60,9 @@ func legacyTokenDigest(raw string) string {
 func (s *Service) CreateToken(ctx context.Context, userID uint64, req *CreateTokenReq) (*CreateTokenResp, error) {
 	if req == nil || req.Name == "" {
 		return nil, errors.New("名称必填")
+	}
+	if err := validateTokenScopes(req.Scopes); err != nil {
+		return nil, err
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -126,40 +130,123 @@ func (s *Service) RevealToken(ctx context.Context, userID, id uint64) (string, e
 	return raw, nil
 }
 
+// 令牌作用域取值（user_token.scopes，逗号分隔）。旧令牌 scopes 为空/未设置时仅按
+// 历史语义使用（不限制），新令牌由创建页显式选择；MCP 端点只接受含 mcp 作用域的令牌。
+const (
+	TokenScopeSync = "sync"
+	TokenScopeAll  = "all"
+	TokenScopeMCP  = "mcp"
+)
+
+// tokenHasScope 判断令牌作用域串是否包含目标作用域（all 覆盖全部；
+// 空串按旧令牌兼容为不限制，但 MCP 端点会单独要求显式 mcp，避免旧同步令牌被拿去调用 MCP）。
+func tokenHasScope(scopes, want string) bool {
+	if want == "" {
+		return true
+	}
+	for _, part := range strings.Split(scopes, ",") {
+		v := strings.ToLower(strings.TrimSpace(part))
+		if v == "" {
+			continue
+		}
+		if v == TokenScopeAll || v == want {
+			return true
+		}
+	}
+	return false
+}
+
+// validateTokenScopes 校验令牌作用域取值：仅允许空（旧语义）或 sync / mcp / all 的组合，
+// 拒绝未知值，避免拼写错误把令牌变成「看似受限、实际放行」。
+func validateTokenScopes(scopes string) error {
+	if strings.TrimSpace(scopes) == "" {
+		return nil
+	}
+	for _, part := range strings.Split(scopes, ",") {
+		v := strings.ToLower(strings.TrimSpace(part))
+		if v == "" {
+			continue
+		}
+		switch v {
+		case TokenScopeSync, TokenScopeMCP, TokenScopeAll:
+		default:
+			return errors.New("令牌作用域取值非法：" + v)
+		}
+	}
+	return nil
+}
+
 // VerifyToken 校验 PAT 明文，返回 userID。
 // VerifyToken 校验 PAT：返回归属用户 ID 与其类型。
 // 除令牌本身的吊销/过期外，还校验用户存在且状态正常 —— 此前被禁用用户的 PAT 仍可用，
 // 且 PAT 一律被降级为普通用户（管理员持 PAT 会丢失管理权限）。
+// 作用域隔离：仅含 mcp 作用域的令牌不能调用普通 REST 接口（只用于 /mcp）；
+// 旧令牌（scopes 为空）保持兼容，按历史语义放行。
 func (s *Service) VerifyToken(ctx context.Context, raw string) (uint64, int8, error) {
+	uid, typ, scopes, err := s.VerifyTokenScope(ctx, raw)
+	if err != nil {
+		return 0, 0, err
+	}
+	if !apiTokenAllowed(scopes) {
+		return 0, 0, errors.New("该令牌仅用于 MCP，不能访问普通接口")
+	}
+	return uid, typ, nil
+}
+
+// apiTokenAllowed 判断令牌作用域是否可用于普通 REST 接口：
+// 空（旧令牌）兼容放行；显式作用域需含 sync 或 all。
+func apiTokenAllowed(scopes string) bool {
+	if strings.TrimSpace(scopes) == "" {
+		return true
+	}
+	return tokenHasScope(scopes, TokenScopeSync)
+}
+
+// VerifyTokenScope 校验 PAT 明文，同时返回其作用域串（供 MCP 等入口判断访问边界）。
+// 行为与 VerifyToken 完全一致：吊销/过期/用户禁用一律拒绝，并就地升级旧摘要。
+func (s *Service) VerifyTokenScope(ctx context.Context, raw string) (uint64, int8, string, error) {
 	if raw == "" {
-		return 0, 0, errors.New("令牌无效")
+		return 0, 0, "", errors.New("令牌无效")
 	}
 	e, err := s.repo.GetUserTokenByHash(ctx, s.tokenDigest(raw))
 	if err != nil || e == nil {
 		// 兼容旧记录（裸 sha256）：命中即就地 upgrade，用户无感。
 		legacy, lerr := s.repo.GetUserTokenByHash(ctx, legacyTokenDigest(raw))
 		if lerr != nil || legacy == nil {
-			return 0, 0, errors.New("令牌无效")
+			return 0, 0, "", errors.New("令牌无效")
 		}
 		// 就地升级旧摘要：失败不影响本次校验（令牌本身已通过），下次再进来会重试升级。
 		_ = s.repo.UpdateUserTokenHash(ctx, legacy.ID, s.tokenDigest(raw))
 		e = legacy
 	}
 	if e.Revoked == 1 {
-		return 0, 0, errors.New("令牌已吊销")
+		return 0, 0, "", errors.New("令牌已吊销")
 	}
 	if !e.ExpireAt.IsZero() && e.ExpireAt.Before(time.Now()) {
-		return 0, 0, errors.New("令牌已过期")
+		return 0, 0, "", errors.New("令牌已过期")
 	}
 	u, err := s.repo.UserByID(ctx, e.UserID)
 	if err != nil || u == nil {
-		return 0, 0, errors.New("令牌对应用户不存在")
+		return 0, 0, "", errors.New("令牌对应用户不存在")
 	}
 	if u.State != model.UserStateNormal {
-		return 0, 0, errors.New("用户已被禁用")
+		return 0, 0, "", errors.New("用户已被禁用")
 	}
 	_ = s.repo.TouchUserToken(ctx, e.ID)
-	return e.UserID, u.Type, nil
+	return e.UserID, u.Type, e.Scopes, nil
+}
+
+// VerifyMCPToken 校验 MCP 端点使用的 PAT：必须是含 mcp 作用域的令牌（all 也接受），
+// 且令牌归属用户当前仍可用；普通同步令牌（sync）不能用来调用 MCP。
+func (s *Service) VerifyMCPToken(ctx context.Context, raw string) (uint64, int8, error) {
+	uid, typ, scopes, err := s.VerifyTokenScope(ctx, raw)
+	if err != nil {
+		return 0, 0, err
+	}
+	if !tokenHasScope(scopes, TokenScopeMCP) {
+		return 0, 0, errors.New("该令牌未开启 MCP 访问作用域")
+	}
+	return uid, typ, nil
 }
 
 func tokenInfo(e *model.UserToken) TokenResp {

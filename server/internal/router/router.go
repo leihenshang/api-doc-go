@@ -43,6 +43,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 	// 上传目录静态服务：白名单扩展名 + 固定 Content-Type + nosniff（替代 engine.Static）。
 	engine.GET("/uploads/*path", h.ServeUpload)
+	// MCP 端点（Model Context Protocol）：AI 工具经 JSON-RPC 2.0 调业务工具。
+	// 不走登录态 JWT，只接受带 mcp 作用域的 PAT；调用者身份来自令牌，工具复用 service
+	// 的项目权限位（非成员不可见、只读成员不可写），平台管理类功能不注册。
+	engine.POST("/mcp", h.MCP)
 	// Mock 服务（前端联调用，按项目 id 直接对外开放）。
 	engine.Any("/mock/:project_id/*path", h.Mock)
 

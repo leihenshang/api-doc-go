@@ -51,6 +51,15 @@ type Config struct {
 	// WebDir Web 前端构建产物目录（web/dist）。非空时由本服务直接托管，
 	// 便于「单容器/单端口」部署（Docker、内网小规模）；留空则只提供 API。
 	WebDir string `yaml:"web_dir"`
+	// MCP MCP（Model Context Protocol）端点配置。
+	MCP MCPConfig `yaml:"mcp"`
+}
+
+// MCPConfig MCP 端点配置。
+type MCPConfig struct {
+	// Origins 允许调用 MCP 的浏览器 Origin 白名单（逗号分隔）。空 = 拒绝所有带 Origin 的
+	// 浏览器请求（非浏览器客户端无 Origin，不受限），避免任意网页借用户令牌跨域调用。
+	Origins []string `yaml:"origins"`
 }
 
 // LogConfig 操作日志清理配置。
@@ -319,6 +328,9 @@ func applyEnvOverrides(cfg *Config) {
 	overrideStr(&cfg.Admin.Name, "ADMIN_NAME")
 	overrideStr(&cfg.Admin.Password, "ADMIN_PASSWORD")
 	overrideStr(&cfg.WebDir, "WEB_DIR")
+	if v := strings.TrimSpace(os.Getenv("MCP_ORIGINS")); v != "" {
+		cfg.MCP.Origins = splitNonEmpty(v, ",")
+	}
 }
 
 // getEnv 读取环境变量，为空时返回默认值 def。

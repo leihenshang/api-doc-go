@@ -1,0 +1,49 @@
+info:
+  name: MCP_端点
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{host}}/mcp"
+  headers:
+    - name: Authorization
+      value: "Bearer {{MCP_PAT}}"
+    - name: Content-Type
+      value: application/json
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - MCP（Model Context Protocol）JSON-RPC 2.0 端点，供 AI 工具调用平台业务工具（只读/写入/删除类工具）。
+  - 鉴权只认带 `mcp` 作用域的 PAT；调用者身份来自令牌，所有工具按该身份走 service 的项目权限校验。
+
+  ## 请求 URI
+  - `/mcp`
+
+  ## 请求方式
+  - POST
+
+  ## 鉴权
+  - 请求头 `Authorization: Bearer pat_<含 mcp 作用域的令牌>`
+  - 普通登录 JWT 与 `sync` 作用域令牌均返回 HTTP 401
+  - 带 `Origin` 的浏览器请求需在 `MCP_ORIGINS` 白名单内，否则 403
+
+  ## 请求体（JSON-RPC 2.0）
+  - `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}`
+  - `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+  - `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_apis","arguments":{"project_id":1}}}`
+  - 通知（无 id，如 `notifications/initialized`）返回 HTTP 202 且无响应体；batch 数组不支持
+
+  ## 权限边界
+  - 平台管理功能（用户管理、权限管理、系统设置、PAT/令牌、成员管理）不注册为工具
+  - 每个工具以令牌所属用户身份调用 service：非成员、权限位不足（只读成员写）返回 `FORBIDDEN`
+  - 敏感变量只返回掩码，不提供明文回显；删除类工具带 `destructiveHint` 注解
+
+  ## 响应结构
+  - HTTP 200 + JSON-RPC `{jsonrpc,id,result}` 或 `{jsonrpc,id,error}`
+  - 工具结果：`result.content[0].text`（JSON 文本）+ `structuredContent`；失败 `isError=true` 且 `structuredContent.code` 为
+    `NOT_FOUND / INVALID_ARG / MISSING_ARG / FORBIDDEN / FAILED`
