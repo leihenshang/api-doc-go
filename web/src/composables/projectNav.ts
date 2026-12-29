@@ -9,6 +9,7 @@ import {
   HomeOutline,
   KeyOutline,
   PeopleOutline,
+  ServerOutline,
   SyncOutline
 } from '@vicons/ionicons5'
 import type { Component } from 'vue'
@@ -40,6 +41,7 @@ const API_TABS: TabDef[] = [
 const GLOBAL_TABS: TabDef[] = [
   { key: 'users', labelKey: 'nav.users', icon: PeopleOutline, adminOnly: true },
   { key: 'permissions', labelKey: 'nav.permissions', icon: KeyOutline, superOnly: true },
+  { key: 'systemData', labelKey: 'nav.systemData', icon: ServerOutline, superOnly: true },
 ]
 
 export function useProjectNav() {

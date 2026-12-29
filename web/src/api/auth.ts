@@ -1,7 +1,7 @@
 // 用户/鉴权接口。
 import type { ApiResponse } from '@/types/api'
 import type { CreateTokenResp, LoginResult, MCPCallLog, Page, Project, User, UserToken } from '@/types/entities'
-import { del, get, post, put } from './http'
+import http, { del, get, post, put } from './http'
 
 export interface LoginPayload {
     name: string
@@ -142,4 +142,61 @@ export function adminSetUserProjectPerm(payload: {
     is_leader?: number
 }): Promise<ApiResponse<null>> {
     return post<null>('/user/admin/perm', payload)
+}
+
+// ---- 根管理员：系统数据导出 / 导入（JSON 逻辑备份 + SQLite ↔ PostgreSQL 迁移） ----
+
+/** 导出结果：原始文件字节与是否加密（服务端响应头 X-Encrypted）。 */
+export interface SystemDataExportResult {
+    bytes: Uint8Array
+    encrypted: boolean
+}
+
+/** 导出系统数据（返回原始字节流，非统一响应包装）。 */
+export async function exportSystemData(encrypt = false): Promise<SystemDataExportResult> {
+    const res = await http.get<ArrayBuffer>('/user/admin/system/export', {
+        params: encrypt ? { encrypt: 1 } : undefined,
+        responseType: 'arraybuffer',
+        timeout: 120000,
+    })
+    // 失败时服务端返回统一 JSON（code != 200）而非附件流：根据 X-Encrypted 是否出现区分。
+    if (res.headers['x-encrypted'] === undefined) {
+        let msg = ''
+        try {
+            const body = JSON.parse(new TextDecoder().decode(new Uint8Array(res.data))) as { msg?: string }
+            msg = body.msg ?? ''
+        } catch { /* 非 JSON：忽略 */ }
+        throw new Error(msg || '导出失败')
+    }
+    return {
+        bytes: new Uint8Array(res.data),
+        encrypted: String(res.headers['x-encrypted']) === 'true',
+    }
+}
+
+/** 导入系统数据的结果统计与兼容性告警。 */
+export interface SystemDataImportResult {
+    imported_tables: number
+    imported_rows: number
+    cleared_tables: number
+    imported_files: number
+    skipped_files: string[]
+    skipped_tables: string[]
+    skipped_columns: string[]
+    warnings: string[]
+}
+
+/** 导入系统数据：file 为 JSON 或 .enc 文件原文；mode=replace 表示先清空再导入；key 为加密包密钥（可空）。 */
+export async function importSystemData(
+    file: File,
+    opts: { mode?: string; key?: string } = {},
+): Promise<ApiResponse<SystemDataImportResult>> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' }
+    if (opts.key) headers['X-Backup-Key'] = opts.key
+    const res = await http.post<ApiResponse<SystemDataImportResult>>(
+        '/user/admin/system/import',
+        file,
+        { params: opts.mode ? { mode: opts.mode } : undefined, headers, timeout: 300000 },
+    )
+    return res.data
 }

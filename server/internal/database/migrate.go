@@ -113,6 +113,27 @@ func entities() []any {
 	}
 }
 
+// SystemDataEntities 返回系统数据导出/导入覆盖的全部实体（与 entities 同源，避免清单漂移）。
+// 不包含 schema_migrations：该表由目标库启动时按自身方言的迁移脚本生成。
+func SystemDataEntities() []any { return entities() }
+
+// SystemDataTables 返回系统数据导出/导入覆盖的表名（与 SystemDataEntities 顺序一致）。
+func SystemDataTables() []string {
+	out := make([]string, 0, 24)
+	for _, e := range entities() {
+		out = append(out, entityTableName(e))
+	}
+	return out
+}
+
+// entityTableName 取实体对应的数据库表名（由 GORM schema 解析，支持 TableName() 方法）。
+func entityTableName(entity any) string {
+	if tm, ok := entity.(interface{ TableName() string }); ok {
+		return tm.TableName()
+	}
+	return ""
+}
+
 // migrate 执行迁移主流程。
 func migrate(db *gorm.DB, auto bool) error {
 	if err := validateMigrationSets(); err != nil {

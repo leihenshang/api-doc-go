@@ -134,6 +134,9 @@ func registerRoutes(g *gin.RouterGroup, h *handler.Handler, entitySeg string) {
 		u.GET("/admin/permissions", h.AdminPermissionOverview)
 		u.GET("/admin/perms", h.AdminUserProjectPerms)
 		u.POST("/admin/perm", h.AdminSetUserProjectPerm)
+		// 系统数据导出/导入（仅根管理员）：JSON 逻辑备份 + 跨 SQLite/PostgreSQL 迁移。
+		u.GET("/admin/system/export", h.ExportSystemData)
+		u.POST("/admin/system/import", h.ImportSystemData)
 	}
 	// 同步（S4）
 	{

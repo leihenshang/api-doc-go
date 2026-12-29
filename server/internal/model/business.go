@@ -100,6 +100,8 @@ const (
 	LogObjectVariable int8 = 6
 	// LogObjectVariableEnv 项目级环境。
 	LogObjectVariableEnv int8 = 7
+	// LogObjectSystem 系统级操作（系统数据导出/导入等，不属于单项目）。
+	LogObjectSystem int8 = 8
 )
 
 // OperationLog 对应操作日志表 operation_log。

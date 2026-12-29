@@ -73,6 +73,7 @@ const routes: RouteRecordRaw[] = [
             { path: 'notifications', name: 'notifications', component: () => import('@/views/NotificationView.vue'), meta: { title: '我的通知' } },
             { path: 'users', name: 'users', component: () => import('@/views/user/UserManagerView.vue'), meta: { title: '用户管理', requiresAdmin: true } },
             { path: 'permissions', name: 'permissions', component: () => import('@/views/user/PermissionView.vue'), meta: { title: '权限管理', requiresAdmin: true } },
+            { path: 'system-data', name: 'systemData', component: () => import('@/views/user/SystemDataView.vue'), meta: { title: '系统数据', requiresAdmin: true } },
             { path: 'me', name: 'myCenter', component: () => import('@/views/user/MyCenterView.vue'), meta: { title: '个人中心' } },
         ],
     },
@@ -101,7 +102,7 @@ router.beforeEach((to) => {
         return { name: 'projects' }
     }
     // 权限管理仅根管理员（超管）可见：普通管理员进来直接回项目列表。
-    if (to.name === 'permissions' && !user.isSuperuser) {
+    if ((to.name === 'permissions' || to.name === 'systemData') && !user.isSuperuser) {
         return { name: 'projects' }
     }
     return true

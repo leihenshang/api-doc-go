@@ -1,0 +1,61 @@
+info:
+  name: 根管理员_系统数据导入
+  type: http
+  seq: 14
+
+http:
+  method: POST
+  url: "{{host}}/api/user/admin/system/import?mode=replace"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+    - name: Content-Type
+      value: application/json
+    - name: X-Backup-Key
+      value: ""
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 导入系统数据导出接口产出的 ZIP 数据包（manifest.json + files/；兼容旧版 JSON v1），用于恢复备份或跨库迁移（SQLite ↔ PostgreSQL）。
+  - 按「表名 + 列名」匹配目标模型：未知表/未知列忽略并计入结果，缺失列走默认值，兼容未来增删字段。
+
+  ## 请求 URI
+  - `/api/user/admin/system/import`（`/api/v1` 前缀同样可用）
+
+  ## 请求方式
+  - POST
+
+  ## 鉴权
+  - 仅超级管理员（type=3，JWT 回源刷新），否则 403。
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |mode|否|string|空或 `append`：要求目标业务表为空；`replace`：先清空目标业务表再导入（不可恢复）|
+  |key|否|string|加密数据包密钥（query 参数，兼容 CLI）；优先读请求头 `X-Backup-Key`；都为空则回退 `BACKUP_ENCRYPT_KEY`|
+  |file/body|是|binary|请求体为数据包原文（`.zip` / `.zip.enc` / 旧 `.json`，`application/octet-stream`）；或 multipart 字段 `file`|
+
+  ## 安全与一致性
+  - 整体在单个事务内执行，任一步失败全部回滚；`checksum` 不匹配、`format` 不符、`version` 过高、密钥错误均直接拒绝且不改库。
+  - 导入显式主键后会修正 SQLite 自增序列 / PostgreSQL 序列，避免后续插入主键冲突。
+  - 资源文件按 `manifest.files` 校验 `size`/`sha256` 后原子写入 `UPLOAD_DIR`；非法路径（`../`/子目录）、校验失败或缺失的文件跳过并记入 `skipped_files`/`warnings`；解压总量上限 2GB、文件数上限 10000。
+
+  ## 响应字段
+  |字段名|类型|说明|
+  |:--|:--|:--|
+  |imported_tables|int|实际导入的表数|
+  |imported_rows|int64|实际导入的行数|
+  |cleared_tables|int|replace 模式下清空的表数|
+  |skipped_tables|string[]|被忽略的未知表|
+  |skipped_columns|string[]|被忽略的未知列（表.列）|
+  |imported_files|int|写入上传目录的资源文件数|
+  |skipped_files|string[]|跳过（缺失/校验失败/非法路径）的资源文件|
+  |warnings|string[]|告警|
+
+  ## 统一响应
+  - `{ "code": 200, "msg": "success", "data": { ... } }`
+  - 错误码：200 / 22 / 14 / 34 / 403

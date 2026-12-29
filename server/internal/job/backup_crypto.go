@@ -302,3 +302,56 @@ func decryptBackupToTemp(src, key, dir string) (string, error) {
 	}
 	return tmp, nil
 }
+
+// EncryptBytes 用与备份加密相同的 AES-256-GCM 流式格式加密内存中的数据
+// （magic + version + nonce 前缀 + 分块密文）。供系统数据导出等内存导出包复用，
+// 与文件备份使用同一套密钥派生与容器格式，因此 BACKUP_ENCRYPT_KEY 通用。
+func EncryptBytes(plain []byte, passphrase string) ([]byte, error) {
+	if passphrase == "" {
+		return nil, fmt.Errorf("backup: 加密口令为空")
+	}
+	gcm, err := newBackupGCM(passphrase)
+	if err != nil {
+		return nil, err
+	}
+	prefix := make([]byte, backupNoncePrefixLen)
+	if _, err := rand.Read(prefix); err != nil {
+		return nil, fmt.Errorf("backup: 生成 nonce: %w", err)
+	}
+	header := make([]byte, 0, len(backupMagic)+1+backupNoncePrefixLen)
+	header = append(header, backupMagic...)
+	header = append(header, backupFormatVersion)
+	header = append(header, prefix...)
+	var out bytes.Buffer
+	out.Write(header)
+	if err := encryptStream(bytes.NewReader(plain), &out, gcm, header, prefix); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// DecryptBytes 解密 EncryptBytes 生成的数据；密钥错误/截断/篡改返回错误。
+func DecryptBytes(cipherText []byte, passphrase string) ([]byte, error) {
+	if passphrase == "" {
+		return nil, ErrBackupWrongKey
+	}
+	gcm, err := newBackupGCM(passphrase)
+	if err != nil {
+		return nil, err
+	}
+	header, prefix, err := readBackupHeader(bytes.NewReader(cipherText))
+	if err != nil {
+		return nil, err
+	}
+	rest := cipherText[len(header):]
+	var out bytes.Buffer
+	if err := decryptStream(bytes.NewReader(rest), &out, gcm, header, prefix); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// IsEncryptedBytes 判断字节流是否为本服务的加密容器（只看 magic）。
+func IsEncryptedBytes(data []byte) bool {
+	return len(data) >= len(backupMagic) && string(data[:len(backupMagic)]) == backupMagic
+}

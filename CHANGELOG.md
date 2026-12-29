@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 新增：根管理员「系统数据」页与接口（`GET /api/user/admin/system/export`、`POST /api/user/admin/system/import`）：全量业务表 + uploads 资源文件导出为 ZIP（`manifest.json` + `files/`，可 AES-256-GCM 加密），支持空库导入与 `replace` 清空覆盖（单事务、校验和校验、修正自增序列），兼容旧版 JSON 包导入，用于备份与 SQLite ↔ PostgreSQL 跨库迁移
 - 新增：MCP JSON-RPC 端点 `POST /mcp`（PAT 鉴权，按令牌所属用户的项目权限调用）
 - 新增：个人中心「MCP」tab：默认 MCP 令牌（作用域 `*`，眼睛图标显隐明文）、带 JSON 着色的配置示例一键复制、按「我负责的项目」设置 MCP 访问权限（主开关默认开启=读写/关闭=只读，另可关闭整个项目的 MCP；只读拒写、关闭拒读写）、MCP 调用记录查询（迁移 0032）
 - 新增：分组变量（scope=3 + group_id），变量优先级与客户端对齐

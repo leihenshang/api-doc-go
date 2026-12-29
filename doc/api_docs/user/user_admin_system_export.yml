@@ -1,0 +1,52 @@
+info:
+  name: 根管理员_系统数据导出
+  type: http
+  seq: 13
+
+http:
+  method: GET
+  url: "{{host}}/api/user/admin/system/export"
+  headers:
+    - name: Authorization
+      value: "{{Authorization}}"
+  auth: inherit
+
+settings:
+  timeout: 0
+
+docs: |-
+  ## 简要描述
+  - 导出全量系统业务数据与 uploads 资源文件（ZIP 容器：manifest.json + files/），用于备份与 SQLite ↔ PostgreSQL 跨库迁移。
+  - 成功时直接返回附件文件流（**非**统一 `{code,msg,data}` 包装）。
+
+  ## 请求 URI
+  - `/api/user/admin/system/export`（`/api/v1` 前缀同样可用）
+
+  ## 请求方式
+  - GET
+
+  ## 鉴权
+  - 仅超级管理员（type=3，JWT 回源刷新），否则 403。
+
+  ## 请求参数
+  |参数名|必选|类型|说明|
+  |:--|:--|:--|:--|
+  |encrypt|否|string|`1`/`true` 时用 `BACKUP_ENCRYPT_KEY` 加密导出（返回 `.zip.enc`）；未配置密钥返回 22|
+
+  ## 响应头
+  |字段名|说明|
+  |:--|:--|
+  |Content-Type|明文 `application/zip`；加密 `application/octet-stream`|
+  |Content-Disposition|`attachment; filename="api-doc-go-system-<时间>.zip[.enc]"`|
+  |X-Encrypted|`true` / `false`|
+
+  ## 数据包结构（ZIP）
+  - `manifest.json`：`format`=`api-doc-go/system-data`、`version`=2、`exported_at`、`source_driver`、`app_schema_versions`、`encrypted`、`checksum`、`tables`、`files`、`warnings`
+  - `files/<name>`：`UPLOAD_DIR` 下 `file` 表登记的资源文件（图片/PDF 等）
+  - `tables`: `{ 表名: { columns: [列名], rows: [ { 列名: 值 } ] } }`；行按列名自描述，覆盖全部业务表（含软删行与敏感字段密文），不含 `schema_migrations`。
+  - `files`: `[{ name, size, sha256 }]` 资源文件清单（校验依据）；`checksum` 为 `tables` 规范化 JSON 的 sha256。
+  - 导出在单个只读事务/快照内完成以保证跨表一致；`UPLOAD_DIR` 缺失文件会跳过并记 `warnings`。
+
+  ## 统一响应
+  - 成功：文件字节流（HTTP 200）
+  - 失败：`{ "code": 34/403/14/22, "msg": "...", "data": null }`
