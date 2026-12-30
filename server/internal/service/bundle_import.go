@@ -99,7 +99,7 @@ type bundleDoc struct {
 // 与 OpenAPI 导入的差异：这里带**目录结构与顺序**，以及请求的富字段（脚本/断言/认证/
 // 请求设置/响应文档），所以按 path 建分组、按 seq 保顺序，字段原样落列。
 func (s *Service) ImportBundle(ctx context.Context, userID uint64, typ int8, projectID, groupID uint64, strategy string, body []byte) (ImportResult, error) {
-	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermCreate); err != nil {
+	if err := s.ensureCanImport(ctx, userID, typ, projectID, groupID, strategy); err != nil {
 		return ImportResult{}, err
 	}
 	b, err := decodeBundle(body)

@@ -287,6 +287,9 @@ func TestSyncActivityRoute(t *testing.T) {
 		map[string]any{"name": "admin", "pwd": "admin123"})
 	token, _ := mustOK(t, out, code, "v1 登录").(map[string]any)["token"].(string)
 
+	out, code = do(t, engine, http.MethodPost, "/api/v1/project", token, map[string]any{"title": "同步活动项目"})
+	activityProjID := uint64(mustOK(t, out, code, "建项目").(map[string]any)["id"].(float64))
+
 	// 未登录必须拒绝。
 	for _, p := range []string{"/api/v1/sync/activity?project_id=1", "/api/sync/activity?project_id=1"} {
 		out, _ = do(t, engine, http.MethodGet, p, "", nil)
@@ -295,7 +298,7 @@ func TestSyncActivityRoute(t *testing.T) {
 		}
 	}
 
-	out, code = do(t, engine, http.MethodGet, "/api/v1/sync/activity?project_id=1&limit=10", token, nil)
+	out, code = do(t, engine, http.MethodGet, "/api/v1/sync/activity?project_id="+itoa(activityProjID)+"&limit=10", token, nil)
 	if out.Code != errcode.CodeSuccess {
 		t.Fatalf("同步活动查询失败: %+v", out)
 	}

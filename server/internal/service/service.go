@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -109,7 +110,12 @@ func (s *Service) ensureSuperuser(typ int8) error {
 }
 
 // ensureProjectPermission 校验用户对项目的操作权限；管理员放行。
+// 项目本身必须存在且未软删除：否则已删除项目的接口/文档仍会被成员/管理员读到，
+// 也会允许在不存在的项目下创建孤儿数据（#项目软删防护）。
 func (s *Service) ensureProjectPermission(ctx context.Context, userID uint64, typ int8, projectID uint64, need int8) error {
+	if err := s.ensureProjectActive(ctx, projectID); err != nil {
+		return err
+	}
 	if isAdmin(typ) {
 		return nil
 	}
@@ -124,4 +130,19 @@ func (s *Service) ensureProjectPermission(ctx context.Context, userID uint64, ty
 		return nil
 	}
 	return newBiz(errcode.CodeForbidden, "权限不足")
+}
+
+// ensureProjectActive 校验项目存在且未被软删除。
+// 项目不存在或已删除时返回 403：数据不可再被读写，也不允许在其下创建新数据。
+func (s *Service) ensureProjectActive(ctx context.Context, projectID uint64) error {
+	if projectID == 0 {
+		return newBiz(errcode.CodeParamError, "缺少 project_id")
+	}
+	if _, err := s.repo.ProjectByID(ctx, projectID); err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return newBiz(errcode.CodeForbidden, "项目不存在或已删除")
+		}
+		return err
+	}
+	return nil
 }

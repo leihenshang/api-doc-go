@@ -48,6 +48,24 @@ func (s *Service) GetFileByHash(ctx context.Context, hash string) (*model.FileRe
 
 // ---- 接口导入（OpenAPI / Bruno） ----
 
+// ensureCanImport 校验导入操作的权限：基础需要项目创建位；overwrite 策略会软删除
+// 现有接口与接口目录，属于删除语义，必须再校验删除位（否则仅创建权限的成员即可清空项目）。
+// 同时校验落点分组属于目标项目，避免把接口挂到其它项目的分组下。
+func (s *Service) ensureCanImport(ctx context.Context, userID uint64, typ int8, projectID, groupID uint64, strategy string) error {
+	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermCreate); err != nil {
+		return err
+	}
+	if err := s.ensureGroupInProject(ctx, projectID, groupID); err != nil {
+		return err
+	}
+	if normalizeStrategy(strategy) == StrategyOverwrite {
+		if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermDelete); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // 导入来源标记，写入 api.source；空表示手工创建。
 const (
 	SourceOpenAPI = "openapi-import"
@@ -119,7 +137,7 @@ func (s *Service) prepareImport(sc importScope, projectID uint64, strategy strin
 // ImportOpenAPI 解析标准 OpenAPI(JSON) 并转为接口记录落库到指定项目+分组。
 // 每个 (path, method) 生成一条接口记录；tag 映射为二级分组；写入来源 openapi-import。
 func (s *Service) ImportOpenAPI(ctx context.Context, userID uint64, typ int8, projectID, groupID uint64, strategy string, body []byte) (ImportResult, error) {
-	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermCreate); err != nil {
+	if err := s.ensureCanImport(ctx, userID, typ, projectID, groupID, strategy); err != nil {
 		return ImportResult{}, err
 	}
 	// 先解析再动数据：覆盖策略会清空项目现有接口，若先把数据删了再发现

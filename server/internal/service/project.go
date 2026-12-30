@@ -124,10 +124,19 @@ func (s *Service) DeleteProject(ctx context.Context, userID uint64, typ int8, id
 	return s.repo.DeleteProject(ctx, id)
 }
 
+// validPermissionMask 判断权限位是否合法：只允许已定义的 query/create/update/delete 位，
+// 取值范围 0..PermAll（15）。负数或包含未知位（如 16/127）会因位运算语义产生越权（-1 全位为 1）。
+func validPermissionMask(perm int8) bool {
+	return perm >= 0 && perm <= model.PermAll
+}
+
 // AddMember 添加成员。需项目管理员或负责人。
 func (s *Service) AddMember(ctx context.Context, operatorID uint64, typ int8, req dto.MemberAddReq) error {
 	if err := s.ensureManage(ctx, operatorID, typ, req.ProjectID); err != nil {
 		return err
+	}
+	if !validPermissionMask(req.Permission) {
+		return newBiz(errcode.CodeParamError, "权限位非法（0~15 的位掩码）")
 	}
 	if _, err := s.repo.UserByID(ctx, req.UserID); err != nil {
 		return newBiz(errcode.CodeParamError, "用户不存在")
@@ -194,9 +203,16 @@ func (s *Service) SetPermission(ctx context.Context, operatorID uint64, typ int8
 	if err := s.ensureManage(ctx, operatorID, typ, req.ProjectID); err != nil {
 		return err
 	}
+	if !validPermissionMask(req.Permission) {
+		return newBiz(errcode.CodeParamError, "权限位非法（0~15 的位掩码）")
+	}
+	// 负责人不能被调整权限位（其权限恒为全权限）：避免把自己降权导致项目无人可管。
 	m, err := s.repo.Member(ctx, req.UserID, req.ProjectID)
 	if err != nil {
 		return newBiz(errcode.CodeParamError, "该用户不是项目成员")
+	}
+	if m.IsLeader == 1 && req.Permission != model.PermAll {
+		return newBiz(errcode.CodeParamError, "项目负责人权限固定为全部，不能调整")
 	}
 	m.Permission = req.Permission
 	return s.repo.SaveMember(ctx, m)
@@ -204,9 +220,17 @@ func (s *Service) SetPermission(ctx context.Context, operatorID uint64, typ int8
 
 // QuitProject 退出项目。
 func (s *Service) QuitProject(ctx context.Context, userID uint64, req dto.QuitProjectReq) error {
+	if err := s.ensureProjectActive(ctx, req.ProjectID); err != nil {
+		return err
+	}
 	m, err := s.repo.Member(ctx, userID, req.ProjectID)
 	if err != nil {
 		return newBiz(errcode.CodeParamError, "你不在该项目中")
+	}
+	// 负责人不能直接退出：退出会让项目失去负责人（没有人能再管理成员与权限），
+	// 需先转让负责人（PUT /project/leader）再退出。
+	if m.IsLeader == 1 {
+		return newBiz(errcode.CodeParamError, "项目负责人不能退出项目，请先转让负责人")
 	}
 	m.IsDeleted = model.IsDeletedYes
 	return s.repo.SaveMember(ctx, m)
@@ -228,6 +252,9 @@ func (s *Service) MyPermission(ctx context.Context, userID uint64, typ int8, pro
 
 // ensureManage 校验调用者可管理成员（管理员或项目负责人）。
 func (s *Service) ensureManage(ctx context.Context, userID uint64, typ int8, projectID uint64) error {
+	if err := s.ensureProjectActive(ctx, projectID); err != nil {
+		return err
+	}
 	if isAdmin(typ) {
 		return nil
 	}

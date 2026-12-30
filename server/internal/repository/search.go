@@ -16,11 +16,15 @@ func (r *Repository) AllProjectIDs(ctx context.Context) ([]uint64, error) {
 	return ids, err
 }
 
-// MemberProjectIDs 返回用户参与的项目 id（普通用户搜索范围）。
+// MemberProjectIDs 返回用户参与的未删除项目 id（普通用户搜索范围）。
+// 必须联表过滤已软删除项目，否则项目删除后其接口/文档仍会出现在成员的搜索结果里。
 func (r *Repository) MemberProjectIDs(ctx context.Context, userID uint64) ([]uint64, error) {
 	var ids []uint64
 	err := r.db.WithContext(ctx).Model(&model.UserProject{}).
-		Where("user_id = ? AND is_deleted = 0", userID).Order("project_id ASC").Pluck("project_id", &ids).Error
+		Select("user_project.project_id").
+		Joins("JOIN project ON project.id = user_project.project_id AND project.is_deleted = 0").
+		Where("user_project.user_id = ? AND user_project.is_deleted = 0", userID).
+		Order("user_project.project_id ASC").Pluck("user_project.project_id", &ids).Error
 	return ids, err
 }
 

@@ -32,7 +32,7 @@ type (
 // ImportBruno 导入 Bruno 集合目录。files 为集合内的 yml 文本文件（相对路径 + 内容），
 // 目录（folder.yml）映射为分组，请求文件映射为接口，写入来源 bruno-import。
 func (s *Service) ImportBruno(ctx context.Context, userID uint64, typ int8, projectID uint64, strategy string, files []dto.BrunoFile) (ImportResult, error) {
-	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermCreate); err != nil {
+	if err := s.ensureCanImport(ctx, userID, typ, projectID, 0, strategy); err != nil {
 		return ImportResult{}, err
 	}
 	if len(files) == 0 {

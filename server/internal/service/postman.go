@@ -127,7 +127,7 @@ func descendantGroupIDs(groups []model.Group, root uint64) map[uint64]struct{} {
 
 // ImportPostman 导入 Postman 集合（JSON 文本）。
 func (s *Service) ImportPostman(ctx context.Context, userID uint64, typ int8, projectID uint64, strategy string, body []byte) (ImportResult, error) {
-	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermCreate); err != nil {
+	if err := s.ensureCanImport(ctx, userID, typ, projectID, 0, strategy); err != nil {
 		return ImportResult{}, err
 	}
 	col, err := shpostman.Decode(body)

@@ -205,6 +205,7 @@ onMounted(load)
                         <td class="link-cell">
                             <span class="link-text row-mono" :title="shownURL(s)">{{ shownURL(s) }}</span>
                             <n-button
+                                v-if="canManage"
                                 text
                                 size="small"
                                 class="icon-btn"
@@ -216,6 +217,7 @@ onMounted(load)
                                 <n-icon :component="plainOf(s) ? EyeOffOutline : EyeOutline" :size="15" />
                             </n-button>
                             <n-button
+                                v-if="canManage"
                                 text
                                 size="small"
                                 class="icon-btn"

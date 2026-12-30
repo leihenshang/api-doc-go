@@ -165,8 +165,20 @@ func (s *Service) SummarizeVariables(ctx context.Context, userID uint64, typ int
 //   - code.go（cURL/代码片段）传 true：调用前已有 canRevealValues 门禁 + resolve=1 写审计；
 //   - mock 路径传 false：免鉴权端点不得泄出明文机密，占位符保持原样。
 //
+// 指定 envID 时必须属于 projectID：否则会按其它项目的环境规则解析本项目变量，
+// 造成环境串用（与 ResolveVariables 同口径校验）。
+//
 // 客户端加密的 secret（enc:v1: 前缀）一律跳过——服务端不解析密文，占位符保持原样。
 func (s *Service) resolveTable(ctx context.Context, projectID, apiID, envID uint64, includeSecret bool) (map[string]model.Variable, error) {
+	if envID > 0 && projectID > 0 {
+		env, err := s.repo.GetVariableEnv(ctx, envID)
+		if err != nil {
+			return nil, err
+		}
+		if env.ProjectID != projectID {
+			return nil, newBiz(errcode.CodeParamError, "环境不属于该项目")
+		}
+	}
 	vars, err := s.repo.VariablesForResolve(ctx, projectID, apiID)
 	if err != nil {
 		return nil, err

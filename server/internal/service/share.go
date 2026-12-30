@@ -63,6 +63,8 @@ func (s *Service) CreateShareLink(ctx context.Context, userID uint64, typ int8, 
 //
 // 默认回掩码：列表场景不需要原文，回原文等于把「可访问该项目的凭据」交给任何能读到接口的人。
 // reveal=true 时才回原文 —— 供「复制分享链接」使用（否则复制到的是星号，链接根本无法分发）。
+// reveal 需项目 update 权限（与创建/失效分享链接同口径，canRevealValues 语义）：
+// 只读成员可看列表与备注，但不能拿到可访问项目的凭据原文。
 // 走同一条接口而不是新开一个，是为了避免 /share/:token 公共路由与静态段冲突。
 func (s *Service) ListShareLinks(ctx context.Context, userID uint64, typ int8, projectID uint64, reveal bool) ([]model.ShareLink, error) {
 	if projectID == 0 {
@@ -70,6 +72,9 @@ func (s *Service) ListShareLinks(ctx context.Context, userID uint64, typ int8, p
 	}
 	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermQuery); err != nil {
 		return nil, err
+	}
+	if reveal && !s.canRevealValues(ctx, userID, typ, projectID) {
+		return nil, newBiz(errcode.CodeForbidden, "无权查看分享链接明文")
 	}
 	links, err := s.repo.ListShareLinks(ctx, projectID)
 	if err != nil {
