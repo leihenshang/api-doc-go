@@ -69,7 +69,20 @@ func (r *Repository) ClearVariableEnvDefault(ctx context.Context, projectID, exc
 // ================= 变量 =================
 
 func (r *Repository) CreateVariable(ctx context.Context, v *model.Variable) error {
-	return gmCreate(ctx, r.db, v)
+	// enabled 列带 `default:1`，GORM 插入时会跳过零值并在内存里把 v.Enabled 回填为 1，
+	// 使 enabled=0（停用）落成 1。先记住期望值，创建后显式补写停用状态。
+	wantEnabled := v.Enabled
+	if err := gmCreate(ctx, r.db, v); err != nil {
+		return err
+	}
+	if wantEnabled == 0 {
+		if err := r.db.WithContext(ctx).Model(&model.Variable{}).
+			Where("id = ?", v.ID).UpdateColumn("enabled", 0).Error; err != nil {
+			return err
+		}
+		v.Enabled = 0
+	}
+	return nil
 }
 func (r *Repository) GetVariable(ctx context.Context, id uint64) (*model.Variable, error) {
 	return getActive[model.Variable](ctx, r.db, id)
@@ -130,7 +143,7 @@ func (r *Repository) ListVariables(ctx context.Context, f VariableFilter) ([]mod
 	}
 	if f.Keyword != "" {
 		like := "%" + f.Keyword + "%"
-		db = db.Where("name LIKE ? OR description LIKE ?", like, like)
+		db = db.Where(`(name LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`, like, like)
 	}
 	var items []model.Variable
 	err := db.Order("scope ASC, env_id ASC, group_id ASC, priority ASC, id ASC").Find(&items).Error

@@ -144,12 +144,31 @@ func argBoolPtr(args map[string]any, key string) *int8 {
 func int8Ptr(v int8) *int8 { return &v }
 
 // argStringPtr 取可选字符串并返回指针（区分「未传」与「传空串清空」）。
+// 显式传 null 视为「未传」返回 nil，避免把 null 当成空串把已有值清空。
 func argStringPtr(args map[string]any, key string) *string {
-	if _, ok := args[key]; !ok {
+	if v, ok := args[key]; !ok || v == nil {
 		return nil
 	}
 	s := argString(args, key)
 	return &s
+}
+
+// argFlag 取 0/1 标志参数：接受数字或布尔（true/false），归一为 0/1。
+// 用于 is_secret 等 schema 标注为 boolean 的字段，避免布尔值被按整数解析成 0。
+func argFlag(args map[string]any, key string) (int8, bool) {
+	if v, ok := argBool(args, key); ok {
+		if v {
+			return 1, true
+		}
+		return 0, true
+	}
+	if v, ok := argInt(args, key); ok {
+		if v != 0 {
+			return 1, true
+		}
+		return 0, true
+	}
+	return 0, false
 }
 
 // jsonText 将任意值编码为紧凑 JSON 文本。

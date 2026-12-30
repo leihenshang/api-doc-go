@@ -180,10 +180,9 @@ func (s *Service) UpdateVariable(ctx context.Context, userID uint64, typ int8, r
 	if req.Scope != old.Scope {
 		return nil, newBiz(errcode.CodeParamError, "变量作用域不可修改，请新建变量")
 	}
-	// 未传的归属字段回落到原值，避免前端只改值时报错。
-	if req.ProjectID == 0 {
-		req.ProjectID = old.ProjectID
-	}
+	// 项目归属一律沿用原值：变量不可经更新接口迁移到其它项目（越权迁移 / 跨项目写入）。
+	// 未传的归属字段回落到原值，避免前端只改值时报错；env_id 允许在同一项目内改绑。
+	req.ProjectID = old.ProjectID
 	if req.ApiID == 0 {
 		req.ApiID = old.ApiID
 	}

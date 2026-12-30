@@ -165,8 +165,8 @@ func (r *Repository) ListApis(ctx context.Context, projectID, groupID uint64, de
 		db = db.Where("status = ?", status)
 	}
 	if keyword != "" {
-		like := keyword + "%"
-		db = db.Where("api_name LIKE ? OR url LIKE ?", like, like)
+		like := escapeLike(keyword) + "%"
+		db = db.Where(`(api_name LIKE ? ESCAPE '\' OR url LIKE ? ESCAPE '\')`, like, like)
 	}
 	total, err := gmCount[model.Api](db)
 	if err != nil {
@@ -261,7 +261,7 @@ func (r *Repository) ListDocs(ctx context.Context, projectID, groupID uint64, ke
 		db = db.Where("group_id = ?", groupID)
 	}
 	if keyword != "" {
-		db = db.Where("title LIKE ?", keyword+"%")
+		db = db.Where(`title LIKE ? ESCAPE '\'`, escapeLike(keyword)+"%")
 	}
 	total, err := gmCount[model.Doc](db)
 	if err != nil {
@@ -425,7 +425,7 @@ func (r *Repository) ListMCPCallLogs(ctx context.Context, userID, tokenID uint64
 		db = db.Where("group_name = ?", group)
 	}
 	if tool != "" {
-		db = db.Where("tool_name LIKE ?", "%"+tool+"%")
+		db = db.Where(`tool_name LIKE ? ESCAPE '\'`, "%"+escapeLike(tool)+"%")
 	}
 	if ok >= 0 {
 		db = db.Where("ok = ?", ok)

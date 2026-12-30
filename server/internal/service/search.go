@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"apidoc/internal/model"
 )
 
 // SearchItem 搜索命中项（前端直接渲染与跳转）。
@@ -112,6 +114,48 @@ func (s *Service) Search(ctx context.Context, userID uint64, typ int8, keyword s
 		})
 	}
 	return res, nil
+}
+
+// SearchMCP 是 MCP 搜索入口：在 Search 的基础上剔除「项目级 MCP 已关闭」的项目，
+// 避免项目整体禁用 MCP 后仍能经搜索拿到其标题/接口/文档摘要。其它行为与 Search 一致。
+func (s *Service) SearchMCP(ctx context.Context, userID uint64, typ int8, keyword string, limit int) (*SearchResult, error) {
+	res, err := s.Search(ctx, userID, typ, keyword, limit)
+	if err != nil {
+		return nil, err
+	}
+	closed := map[uint64]bool{}
+	for _, p := range res.Projects {
+		if s.ProjectMCPMode(ctx, p.ID) == model.ProjectMCPOff {
+			closed[p.ID] = true
+		}
+	}
+	// 接口/文档命中的项目未必在 res.Projects 里，逐个按项目补查关闭状态。
+	for _, list := range [][]SearchItem{res.Apis, res.Docs} {
+		for _, it := range list {
+			if _, seen := closed[it.ProjectID]; !seen && s.ProjectMCPMode(ctx, it.ProjectID) == model.ProjectMCPOff {
+				closed[it.ProjectID] = true
+			}
+		}
+	}
+	if len(closed) == 0 {
+		return res, nil
+	}
+	res.Projects = filterMCPItems(res.Projects, closed)
+	res.Apis = filterMCPItems(res.Apis, closed)
+	res.Docs = filterMCPItems(res.Docs, closed)
+	return res, nil
+}
+
+// filterMCPItems 过滤掉属于关闭 MCP 项目的命中项。
+func filterMCPItems(items []SearchItem, closed map[uint64]bool) []SearchItem {
+	out := items[:0]
+	for _, it := range items {
+		if closed[it.ProjectID] {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 // searchableProjectIDs 计算可搜索的项目范围：管理员为全量，其余为参与的项目。

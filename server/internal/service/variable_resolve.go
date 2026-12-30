@@ -23,6 +23,26 @@ func (s *Service) ResolveVariables(ctx context.Context, userID uint64, typ int8,
 	if err := s.ensureProjectPermission(ctx, userID, typ, projectID, model.PermQuery); err != nil {
 		return nil, err
 	}
+	// 指定接口/环境时必须属于本项目：否则 VariablesForResolve 的请求级变量分支会按
+	// api_id 命中其它项目的请求变量（跨项目泄漏），env_id 也不该跨项目解析。
+	if apiID > 0 {
+		a, err := s.repo.GetApi(ctx, apiID)
+		if err != nil {
+			return nil, err
+		}
+		if a.ProjectID != projectID {
+			return nil, newBiz(errcode.CodeParamError, "接口不属于该项目")
+		}
+	}
+	if envID > 0 {
+		env, err := s.repo.GetVariableEnv(ctx, envID)
+		if err != nil {
+			return nil, err
+		}
+		if env.ProjectID != projectID {
+			return nil, newBiz(errcode.CodeParamError, "环境不属于该项目")
+		}
+	}
 
 	vars, err := s.repo.VariablesForResolve(ctx, projectID, apiID)
 	if err != nil {

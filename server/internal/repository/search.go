@@ -40,8 +40,8 @@ func (r *Repository) SearchProjects(ctx context.Context, ids []uint64, keyword s
 	if len(ids) == 0 {
 		return items, nil
 	}
-	like := "%" + keyword + "%"
-	err := r.active(ctx).Where("id IN ? AND title LIKE ?", ids, like).
+	like := "%" + escapeLike(keyword) + "%"
+	err := r.active(ctx).Where(`id IN ? AND title LIKE ? ESCAPE '\'`, ids, like).
 		Order("update_time DESC").Limit(limit).Find(&items).Error
 	return items, err
 }
@@ -52,9 +52,9 @@ func (r *Repository) SearchApis(ctx context.Context, ids []uint64, keyword strin
 	if len(ids) == 0 {
 		return items, nil
 	}
-	like := "%" + keyword + "%"
+	like := "%" + escapeLike(keyword) + "%"
 	err := r.active(ctx).Where("project_id IN ?", ids).
-		Where("(api_name LIKE ? OR url LIKE ? OR description LIKE ?)", like, like, like).
+		Where(`(api_name LIKE ? ESCAPE '\' OR url LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`, like, like, like).
 		Order("update_time DESC").Limit(limit * 2).Find(&items).Error
 	return items, err
 }
@@ -65,9 +65,9 @@ func (r *Repository) SearchDocs(ctx context.Context, ids []uint64, keyword strin
 	if len(ids) == 0 {
 		return items, nil
 	}
-	like := "%" + keyword + "%"
+	like := "%" + escapeLike(keyword) + "%"
 	err := r.active(ctx).Where("project_id IN ?", ids).
-		Where("(title LIKE ? OR content LIKE ?)", like, like).
+		Where(`(title LIKE ? ESCAPE '\' OR content LIKE ? ESCAPE '\')`, like, like).
 		Order("update_time DESC").Limit(limit * 2).Find(&items).Error
 	return items, err
 }

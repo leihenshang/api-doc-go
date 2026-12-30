@@ -105,6 +105,17 @@ func (s *Service) ListProjects(ctx context.Context, userID uint64, typ int8, q p
 	return page.NewResult(items, total, q), nil
 }
 
+// ListProjectsForMCP 列出 MCP 可见项目：在 ListProjects 基础上剔除 mcp_mode=关闭 的项目，
+// 避免已整体停用 MCP 的项目仍出现在 AI 工具的项目列表中。分页与总数在同一过滤条件下计算。
+func (s *Service) ListProjectsForMCP(ctx context.Context, userID uint64, typ int8, q page.Query) (page.Result[model.Project], error) {
+	q.Normalize()
+	items, total, err := s.repo.ListProjectsFiltered(ctx, userID, !isAdmin(typ), true, q)
+	if err != nil {
+		return page.Result[model.Project]{}, err
+	}
+	return page.NewResult(items, total, q), nil
+}
+
 // DeleteProject 软删除项目。
 func (s *Service) DeleteProject(ctx context.Context, userID uint64, typ int8, id uint64) error {
 	if err := s.ensureProjectPermission(ctx, userID, typ, id, model.PermDelete); err != nil {

@@ -162,7 +162,16 @@ func (r *Repository) DeleteProject(ctx context.Context, id uint64) error {
 
 // ListProjects 列出某用户参与的项目（管理员传 onlyMine=false 看全部）。
 func (r *Repository) ListProjects(ctx context.Context, userID uint64, onlyMine bool, q page.Query) ([]model.Project, int64, error) {
+	return r.ListProjectsFiltered(ctx, userID, onlyMine, false, q)
+}
+
+// ListProjectsFiltered 列出项目；excludeMCPOff=true 时排除 mcp_mode=关闭 的项目
+// （供 MCP 项目列表使用，语义为「该项目不参与 MCP」）。分页与总数在同一过滤条件下计算。
+func (r *Repository) ListProjectsFiltered(ctx context.Context, userID uint64, onlyMine, excludeMCPOff bool, q page.Query) ([]model.Project, int64, error) {
 	db := r.active(ctx)
+	if excludeMCPOff {
+		db = db.Where("mcp_mode <> ?", model.ProjectMCPOff)
+	}
 	if onlyMine {
 		var ids []uint64
 		if err := r.tx(ctx).Model(&model.UserProject{}).Where("user_id = ? AND is_deleted = 0", userID).

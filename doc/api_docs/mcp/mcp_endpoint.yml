@@ -41,7 +41,10 @@ docs: |-
   ## 权限边界
   - 平台管理功能（用户管理、权限管理、系统设置、PAT/令牌、成员管理）不注册为工具
   - 每个工具以令牌所属用户身份调用 service：非成员、权限位不足（只读成员写）返回 `FORBIDDEN`
+  - 判定顺序固定为「权限优先、项目模式其次」：非成员/只读成员写一律先得到 `FORBIDDEN`，不会被 `READ_ONLY` 掩盖
   - MCP 访问权限按项目配置（`project.mcp_mode`：0 读写 / 1 只读 / 2 关闭，仅项目负责人/管理员可改）：只读项目写工具返回 `READ_ONLY`，关闭项目读写工具均返回 `READ_ONLY`
+  - 关闭项目不再经 `list_projects` / `search` 出现在结果中；`check_project_access` 按契约返回 `permission=0`
+  - 跨项目归属校验：写工具的 `group_id` / `p_id` / 变量 `api_id` / `env_id` 等必须属于目标项目，否则返回 `INVALID_ARG`；接口/变量不可经更新接口迁移到其它项目
   - 敏感变量只返回掩码，不提供明文回显；删除类工具带 `destructiveHint` 注解
   - 每次 tools/call（含被只读拒绝）写入 mcp_call_log 摘要（工具名/分组/结果/耗时，不含参数与返回正文），可在「个人中心 → MCP」查看
 

@@ -48,7 +48,7 @@ func (t *Toolset) projectIDForWrite(ctx context.Context, name string, args map[s
 		if err != nil {
 			return 0, err
 		}
-		d, err := t.svc.GetDoc(ctx, t.id.userID, t.id.typ, id)
+		d, err := t.svc.GetDocForGuard(ctx, t.id.userID, t.id.typ, id)
 		if err != nil {
 			return 0, fromBiz(err)
 		}
@@ -105,11 +105,16 @@ func (t *Toolset) projectIDForRead(ctx context.Context, name string, args map[st
 		if err != nil {
 			return 0, err
 		}
-		d, err := t.svc.GetDoc(ctx, t.id.userID, t.id.typ, id)
+		d, err := t.svc.GetDocForGuard(ctx, t.id.userID, t.id.typ, id)
 		if err != nil {
 			return 0, fromBiz(err)
 		}
 		return d.ProjectID, nil
+	}
+	// check_project_access 的契约是「返回当前用户在该项目的权限位（0 为非成员）」，
+	// 由工具自身返回 0，不按项目关闭/权限拦截。
+	if name == "check_project_access" {
+		return 0, nil
 	}
 	if _, ok := args["project_id"]; ok {
 		return argID(args, "project_id")
@@ -118,14 +123,20 @@ func (t *Toolset) projectIDForRead(ctx context.Context, name string, args map[st
 }
 
 // ensureProjectWritable 检查写工具目标项目是否允许 MCP 写入。
-// 只读（1）与关闭（2）都拒绝写工具，错误码统一为 READ_ONLY。
+// 先校验调用者对项目的权限（非成员 / 权限不足优先返回 FORBIDDEN，不泄漏项目 MCP 状态），
+// 再检查项目级 MCP 模式：只读（1）与关闭（2）都拒绝写工具，错误码统一为 READ_ONLY。
 func (t *Toolset) ensureProjectWritable(ctx context.Context, name string, args map[string]any) error {
 	pid, err := t.projectIDForWrite(ctx, name, args)
 	if err != nil {
 		return err
 	}
 	if pid == 0 {
+		// 不指向已有项目的写工具（如 create_project）仍需带目标项目字段时的权限校验：
+		// create_group/create_api 等已由 projectIDForWrite 返回 project_id；这里只剩 create_project。
 		return nil
+	}
+	if err := t.ensureWritePerm(ctx, name, args, pid); err != nil {
+		return err
 	}
 	switch t.svc.ProjectMCPMode(ctx, pid) {
 	case model.ProjectMCPOff:
@@ -136,13 +147,69 @@ func (t *Toolset) ensureProjectWritable(ctx context.Context, name string, args m
 	return nil
 }
 
+// ensureWritePerm 在项目级 MCP 模式判定前先校验调用者的写权限位。
+// 非成员/只读成员应直接得到 FORBIDDEN，而不是先看到「项目 MCP 已关闭/只读」的状态信息。
+// 权限位口径与 service 层保持一致（创建/更新/删除分别校验对应位）；无论工具是按
+// project_id 还是按实体 id 定位，都要先做这一步。
+func (t *Toolset) ensureWritePerm(ctx context.Context, name string, args map[string]any, pid uint64) error {
+	if pid == 0 {
+		return nil
+	}
+	need, err := t.writePermNeed(ctx, name, args, pid)
+	if err != nil {
+		return err
+	}
+	if err := t.svc.CheckProjectPermission(ctx, t.id.userID, t.id.typ, pid, need); err != nil {
+		return fromBiz(err)
+	}
+	return nil
+}
+
+// writePermNeed 返回写工具在 service 层所需的权限位（与 service 实现保持一致）。
+// 用于「权限优先、模式其次」的预检：先确认调用者有对应权限位，再判断项目 MCP 模式。
+func (t *Toolset) writePermNeed(ctx context.Context, name string, args map[string]any, pid uint64) (int8, error) {
+	switch name {
+	case "update_project", "update_group", "update_api", "update_doc",
+		"update_variable_env", "set_default_variable_env", "update_variable", "update_field_mapping":
+		return model.PermUpdate, nil
+	case "delete_group", "delete_api", "delete_doc", "delete_variable_env", "delete_field_mapping":
+		return model.PermDelete, nil
+	case "delete_variable":
+		// 请求级变量用 update 位，项目/分组级用 delete 位（与 service.DeleteVariable 一致）。
+		id, err := argID(args, "variable_id")
+		if err != nil {
+			return 0, err
+		}
+		v, err := t.svc.GetVariable(ctx, t.id.userID, t.id.typ, id)
+		if err != nil {
+			return 0, fromBiz(err)
+		}
+		if v.Scope == model.VarScopeRequest {
+			return model.PermUpdate, nil
+		}
+		return model.PermDelete, nil
+	case "create_project":
+		return 0, nil
+	case "create_group", "create_api", "create_doc", "create_variable_env", "create_variable", "create_field_mapping":
+		return model.PermCreate, nil
+	}
+	return model.PermCreate, nil
+}
+
 // ensureProjectReadable 检查读工具目标项目是否未关闭 MCP。
+// 权限优先：先校验读权限（非成员 FORBIDDEN），再判断项目关闭状态。
 func (t *Toolset) ensureProjectReadable(ctx context.Context, name string, args map[string]any) error {
 	pid, err := t.projectIDForRead(ctx, name, args)
 	if err != nil {
 		return err
 	}
-	if pid > 0 && t.svc.ProjectMCPMode(ctx, pid) == model.ProjectMCPOff {
+	if pid == 0 {
+		return nil
+	}
+	if err := t.svc.CheckProjectPermission(ctx, t.id.userID, t.id.typ, pid, model.PermQuery); err != nil {
+		return fromBiz(err)
+	}
+	if t.svc.ProjectMCPMode(ctx, pid) == model.ProjectMCPOff {
 		return toolErr(CodeReadOnly, "该项目的 MCP 已关闭，不能调用工具 "+name)
 	}
 	return nil

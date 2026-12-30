@@ -27,6 +27,8 @@ Web 服务提供 MCP（Model Context Protocol）端点 `POST /mcp`，AI 工具�
 - 带 `Origin` 的浏览器请求需在 `MCP_ORIGINS` 白名单内。
 - 仅 `sync`/`all` 作用域的令牌才可访问普通 REST 接口，`mcp` 令牌不能反向调用管理类 REST。
 - 敏感变量只返回掩码（不提供明文回显），所有工具按调用者对项目的 `query/create/update/delete` 权限位校验，非成员与只读成员写一律 `FORBIDDEN`。
+- 判定顺序为「权限优先、项目模式其次」：非成员/权限不足先得到 `FORBIDDEN`，不会先暴露项目的 `READ_ONLY` 状态。
+- 跨项目归属受校验：`group_id` / `p_id` / 变量 `api_id` / `env_id` 必须属于目标项目（否则 `INVALID_ARG`）；接口与变量不可经更新接口迁移到其它项目。
 
 ## 项目级访问权限
 

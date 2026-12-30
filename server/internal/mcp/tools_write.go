@@ -526,7 +526,7 @@ func (t *Toolset) updateDoc(ctx context.Context, args map[string]any) (string, e
 	if err != nil {
 		return "", err
 	}
-	existing, err := t.svc.GetDoc(ctx, t.id.userID, t.id.typ, id)
+	existing, err := t.svc.GetDocForGuard(ctx, t.id.userID, t.id.typ, id)
 	if err != nil {
 		return "", fromBiz(err)
 	}
@@ -645,6 +645,14 @@ func (t *Toolset) deleteVariableEnv(ctx context.Context, args map[string]any) (s
 	return jsonText(map[string]any{"deleted": true, "env_id": id})
 }
 
+// isSecretArg 解析 is_secret：支持布尔与 0/1，缺省为 0（非敏感）。
+func isSecretArg(args map[string]any) int8 {
+	if v, ok := argFlag(args, "is_secret"); ok {
+		return v
+	}
+	return 0
+}
+
 // buildVariableReq 组装变量创建/更新入参（未传的可选字段保持 nil 语义）。
 func buildVariableReq(args map[string]any) dto.VariableReq {
 	req := dto.VariableReq{
@@ -656,7 +664,7 @@ func buildVariableReq(args map[string]any) dto.VariableReq {
 		Name:               argString(args, "name"),
 		Value:              argStringPtr(args, "value"),
 		Description:        argString(args, "description"),
-		IsSecret:           int8(argIntDefault(args, "is_secret", 0)),
+		IsSecret:           isSecretArg(args),
 		Enabled:            argBoolPtr(args, "enabled"),
 		Priority:           int(argIntDefault(args, "priority", 0)),
 		ExpectedUpdateTime: argString(args, "expected_update_time"),
@@ -704,8 +712,8 @@ func (t *Toolset) updateVariable(ctx context.Context, args map[string]any) (stri
 	if _, ok := args["description"]; ok {
 		req.Description = argString(args, "description")
 	}
-	if v, ok := argInt(args, "is_secret"); ok {
-		req.IsSecret = int8(v)
+	if v, ok := argFlag(args, "is_secret"); ok {
+		req.IsSecret = v
 	}
 	if v, ok := argInt(args, "priority"); ok {
 		req.Priority = int(v)

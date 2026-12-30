@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 
 	"apidoc/internal/dto"
@@ -170,5 +171,85 @@ func TestMCPCallLogRecordAndList(t *testing.T) {
 	otherRes, err := f.s.ListMCPCallLogs(ctx, other.ID, 0, "", "", -1, page.Query{PageNum: 1, PageSize: 10})
 	if err != nil || otherRes.Total != 1 {
 		t.Fatalf("用户隔离失效: total=%d err=%v", otherRes.Total, err)
+	}
+}
+
+// TestOwnershipMigrationBlocked 归属迁移防护：更新接口/变量时携带其它项目的 project_id
+// 不得把条目改挂到其它项目（跨项目越权迁移），项目归属必须保持原值。
+func TestOwnershipMigrationBlocked(t *testing.T) {
+	t.Parallel()
+	f := newVarFixture(t)
+	ctx := context.Background()
+	proj2, err := f.s.CreateProject(ctx, f.admin.ID, dto.ProjectCreateReq{Title: "迁移目标项目"})
+	if err != nil {
+		t.Fatalf("CreateProject2: %v", err)
+	}
+	api, err := f.s.CreateApi(ctx, f.admin.ID, f.admin.Type, dto.ApiCreateReq{
+		ProjectID: f.proj.ID, ApiName: "原位接口", URL: "/orig",
+	})
+	if err != nil {
+		t.Fatalf("CreateApi: %v", err)
+	}
+	// 更新接口时把 project_id 改成另一个项目 → 归属必须保持原项目
+	upd, err := f.s.UpdateApi(ctx, f.admin.ID, f.admin.Type, dto.ApiUpdateReq{
+		ID: api.ID,
+		ApiCreateReq: dto.ApiCreateReq{
+			ProjectID: proj2.ID, ApiName: "迁移接口", URL: "/migrate",
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateApi: %v", err)
+	}
+	if upd.ProjectID != f.proj.ID {
+		t.Fatalf("接口不应被迁移到其它项目：got project_id=%d want %d", upd.ProjectID, f.proj.ID)
+	}
+	got, err := f.s.GetApi(ctx, f.admin.ID, f.admin.Type, api.ID)
+	if err != nil || got.ProjectID != f.proj.ID {
+		t.Fatalf("库中接口归属应保持原项目: %v %+v", err, got)
+	}
+
+	// 变量：更新时传入其它 project_id 也不得迁移
+	v, err := f.s.CreateVariable(ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
+		Scope: model.VarScopeProject, ProjectID: f.proj.ID, Name: "mig_var", Value: strPtr("x"),
+	})
+	if err != nil {
+		t.Fatalf("CreateVariable: %v", err)
+	}
+	if _, err := f.s.UpdateVariable(ctx, f.admin.ID, f.admin.Type, dto.VariableReq{
+		ID: v.ID, Scope: model.VarScopeProject, ProjectID: proj2.ID, Name: "mig_var", Value: strPtr("y"),
+	}); err != nil {
+		t.Fatalf("UpdateVariable: %v", err)
+	}
+	stored, err := f.s.repo.GetVariable(ctx, v.ID)
+	if err != nil || stored.ProjectID != f.proj.ID {
+		t.Fatalf("库中变量归属应保持原项目: %v %+v", err, stored)
+	}
+}
+
+// TestMCPCallLogUserIsolation HTTP 无关的服务层隔离：A 用户看不到 B 用户的调用记录，
+// 且按 token_id 过滤不能读到他人令牌的调用记录。
+func TestMCPCallLogUserIsolation(t *testing.T) {
+	t.Parallel()
+	f := newVarFixture(t)
+	ctx := context.Background()
+	other, err := f.s.Register(ctx, dto.RegisterReq{Name: "log-other", Pwd: "p123456", RePwd: "p123456"})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	f.s.RecordMCPCall(ctx, f.admin.ID, 11, "list_apis", "read", true, true, 3)
+	f.s.RecordMCPCall(ctx, other.ID, 22, "create_api", "write", false, false, 9)
+
+	// admin 用 other 的 token_id 过滤：结果必须为空（不能跨用户读取）
+	res, err := f.s.ListMCPCallLogs(ctx, f.admin.ID, 22, "", "", -1, page.Query{PageNum: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("ListMCPCallLogs: %v", err)
+	}
+	if res.Total != 0 {
+		t.Fatalf("不能读到他人令牌的调用记录: total=%d %+v", res.Total, res.Items)
+	}
+	// 反向：other 看自己的应只有 1 条
+	mine, err := f.s.ListMCPCallLogs(ctx, other.ID, 0, "", "", -1, page.Query{PageNum: 1, PageSize: 10})
+	if err != nil || mine.Total != 1 || mine.Items[0].ToolName != "create_api" {
+		t.Fatalf("other 自己的记录不对: %v %+v", err, mine)
 	}
 }

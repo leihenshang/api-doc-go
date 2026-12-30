@@ -81,9 +81,28 @@ func newExtUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// ensureGroupInProject 校验分组 id 属于指定项目（0 表示未分组，直接通过）。
+// 防止把接口/文档/子分组挂到其它项目的分组上，造成跨项目数据错挂与越权访问。
+func (s *Service) ensureGroupInProject(ctx context.Context, projectID, groupID uint64) error {
+	if groupID == 0 {
+		return nil
+	}
+	g, err := s.repo.GetGroup(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	if g.ProjectID != projectID {
+		return newBiz(errcode.CodeParamError, "分组不属于该项目")
+	}
+	return nil
+}
+
 // CreateGroup 新建分组。
 func (s *Service) CreateGroup(ctx context.Context, userID uint64, typ int8, req dto.GroupCreateReq) (*model.Group, error) {
 	if err := s.ensureProjectPermission(ctx, userID, typ, req.ProjectID, model.PermCreate); err != nil {
+		return nil, err
+	}
+	if err := s.ensureGroupInProject(ctx, req.ProjectID, req.PID); err != nil {
 		return nil, err
 	}
 	g := &model.Group{ProjectID: req.ProjectID, PID: req.PID, Title: req.Title, Type: req.Type, Priority: req.Priority}
@@ -103,6 +122,11 @@ func (s *Service) UpdateGroup(ctx context.Context, userID uint64, typ int8, req 
 	}
 	if err := s.ensureProjectPermission(ctx, userID, typ, g.ProjectID, model.PermUpdate); err != nil {
 		return nil, err
+	}
+	if req.PID > 0 {
+		if err := s.ensureGroupInProject(ctx, g.ProjectID, req.PID); err != nil {
+			return nil, err
+		}
 	}
 	if req.Title != "" {
 		g.Title = req.Title
@@ -231,6 +255,12 @@ func (s *Service) CreateApi(ctx context.Context, userID uint64, typ int8, req dt
 	if err := s.ensureProjectPermission(ctx, userID, typ, req.ProjectID, model.PermCreate); err != nil {
 		return nil, err
 	}
+	if err := s.ensureGroupInProject(ctx, req.ProjectID, req.GroupID); err != nil {
+		return nil, err
+	}
+	if err := s.ensureGroupInProject(ctx, req.ProjectID, req.GroupIDSecond); err != nil {
+		return nil, err
+	}
 	if err := validateApiLifecycle(req.Status, req.Version); err != nil {
 		return nil, err
 	}
@@ -259,6 +289,13 @@ func (s *Service) UpdateApi(ctx context.Context, userID uint64, typ int8, req dt
 	if err := s.ensureProjectPermission(ctx, userID, typ, a.ProjectID, model.PermUpdate); err != nil {
 		return nil, err
 	}
+	// 目标分组必须属于接口所属项目（GroupID 为 0 表示未分组）。
+	if err := s.ensureGroupInProject(ctx, a.ProjectID, req.GroupID); err != nil {
+		return nil, err
+	}
+	if err := s.ensureGroupInProject(ctx, a.ProjectID, req.GroupIDSecond); err != nil {
+		return nil, err
+	}
 	// 乐观锁：客户端载入后若他人已保存，则拒绝覆盖（未传 expected_update_time 时不做校验）。
 	if err := ensureNotStale(req.ExpectedUpdateTime, a.UpdateTime, "接口"); err != nil {
 		return nil, err
@@ -273,6 +310,8 @@ func (s *Service) UpdateApi(ctx context.Context, userID uint64, typ int8, req dt
 	}
 	updated.ID = a.ID
 	updated.BaseModel = a.BaseModel
+	// 项目归属不可经更新接口更改：否则有权限 A 项目的成员可把接口改挂到 B 项目，造成越权迁移。
+	updated.ProjectID = a.ProjectID
 	updated.ExtUID = ensureExtUID(a.ExtUID)
 	updated.LastChangeID = a.LastChangeID
 	s.applyFieldMapping(ctx, a.ProjectID, updated)
@@ -733,6 +772,9 @@ func (s *Service) CreateDoc(ctx context.Context, userID uint64, typ int8, req dt
 	if err := s.ensureProjectPermission(ctx, userID, typ, req.ProjectID, model.PermCreate); err != nil {
 		return nil, err
 	}
+	if err := s.ensureGroupInProject(ctx, req.ProjectID, req.GroupID); err != nil {
+		return nil, err
+	}
 	d := &model.Doc{
 		ProjectID: req.ProjectID, GroupID: req.GroupID, UserID: userID,
 		Title: req.Title, Content: req.Content, Icon: req.Icon,
@@ -755,6 +797,10 @@ func (s *Service) UpdateDoc(ctx context.Context, userID uint64, typ int8, req dt
 		return nil, err
 	}
 	if err := s.ensureProjectPermission(ctx, userID, typ, d.ProjectID, model.PermUpdate); err != nil {
+		return nil, err
+	}
+	// 目标分组必须属于文档所属项目（GroupID 为 0 表示未分组）。
+	if err := s.ensureGroupInProject(ctx, d.ProjectID, req.GroupID); err != nil {
 		return nil, err
 	}
 	// 乐观锁：与接口保存一致（未传 expected_update_time 时不做校验）。
@@ -962,6 +1008,9 @@ func (s *Service) sortNode(ctx context.Context, userID uint64, req dto.SortReq, 
 		if a.ProjectID != req.ProjectID {
 			return newBiz(errcode.CodeParamError, "接口不属于该项目")
 		}
+		if err := s.ensureGroupInProject(ctx, req.ProjectID, it.ParentID); err != nil {
+			return err
+		}
 		if err := s.repo.UpdateApiSort(ctx, it.ID, it.ParentID, it.Priority); err != nil {
 			return err
 		}
@@ -974,6 +1023,9 @@ func (s *Service) sortNode(ctx context.Context, userID uint64, req dto.SortReq, 
 		}
 		if d.ProjectID != req.ProjectID {
 			return newBiz(errcode.CodeParamError, "文档不属于该项目")
+		}
+		if err := s.ensureGroupInProject(ctx, req.ProjectID, it.ParentID); err != nil {
+			return err
 		}
 		if err := s.repo.UpdateDocSort(ctx, it.ID, it.ParentID, it.Priority); err != nil {
 			return err
@@ -993,6 +1045,9 @@ func (s *Service) sortGroup(ctx context.Context, projectID uint64, it dto.SortIt
 	}
 	if g.ProjectID != projectID {
 		return nil, newBiz(errcode.CodeParamError, "分组不属于该项目")
+	}
+	if err := s.ensureGroupInProject(ctx, projectID, it.ParentID); err != nil {
+		return nil, err
 	}
 	cyclic, err := s.groupMoveCyclic(ctx, it.ID, it.ParentID)
 	if err != nil {

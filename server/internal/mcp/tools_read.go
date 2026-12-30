@@ -57,7 +57,7 @@ func (t *Toolset) readTools() []Tool {
 				"project_id": prop("number", "项目 id"),
 				"group_id":   prop("number", "分组 id；留空为全部"),
 				"status":     prop("number", "生命周期状态；留空为全部"),
-				"keyword":    prop("string", "按接口名/URL 过滤"),
+				"keyword":    prop("string", "按接口名/URL 前缀过滤"),
 				"deleted":    prop("boolean", "是否查询回收站，默认 false"),
 				"page_num":   prop("number", "页码，默认 1"),
 				"page_size":  prop("number", "每页条数，默认 20，上限 200"),
@@ -80,11 +80,11 @@ func (t *Toolset) readTools() []Tool {
 
 		// ---- 文档 ----
 		readTool("list_docs", "列出文档",
-			"分页列出项目下的 Markdown 文档，可按分组、关键词过滤，deleted=1 查回收站。",
+			"分页列出项目下的 Markdown 文档，可按分组、标题前缀关键词过滤，deleted=1 查回收站。",
 			schema(map[string]any{
 				"project_id": prop("number", "项目 id"),
 				"group_id":   prop("number", "分组 id；留空为全部"),
-				"keyword":    prop("string", "按标题/正文过滤"),
+				"keyword":    prop("string", "按标题前缀过滤"),
 				"deleted":    prop("boolean", "是否查询回收站，默认 false"),
 				"page_num":   prop("number", "页码，默认 1"),
 				"page_size":  prop("number", "每页条数，默认 20，上限 200"),
@@ -151,7 +151,7 @@ func (t *Toolset) listProjects(ctx context.Context, args map[string]any) (string
 		PageNum:  int(argIntDefault(args, "page_num", 1)),
 		PageSize: int(argIntDefault(args, "page_size", 20)),
 	}
-	res, err := t.svc.ListProjects(ctx, t.id.userID, t.id.typ, q)
+	res, err := t.svc.ListProjectsForMCP(ctx, t.id.userID, t.id.typ, q)
 	if err != nil {
 		return "", fromBiz(err)
 	}
@@ -364,7 +364,7 @@ func (t *Toolset) search(ctx context.Context, args map[string]any) (string, erro
 	if err != nil {
 		return "", err
 	}
-	res, err := t.svc.Search(ctx, t.id.userID, t.id.typ, kw, int(argIntDefault(args, "limit", 0)))
+	res, err := t.svc.SearchMCP(ctx, t.id.userID, t.id.typ, kw, int(argIntDefault(args, "limit", 0)))
 	if err != nil {
 		return "", fromBiz(err)
 	}
