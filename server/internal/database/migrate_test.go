@@ -8,11 +8,14 @@ package database
 //   - 设置 TEST_POSTGRES_DSN 时在 Postgres 上跑同一套 up/down（CI 用）。
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"apidoc/internal/config"
 	"apidoc/internal/model"
 
 	"github.com/glebarez/sqlite"
@@ -384,5 +387,84 @@ func TestPostgresMigrationsApply(t *testing.T) {
 	}
 	if db.Migrator().HasTable("user_info") {
 		t.Fatal("PostgreSQL 全部回滚后不应残留 user_info")
+	}
+}
+
+// TestMigration0033ScopesExtUIDToProject: two projects may carry the same
+// client ext_uid; within one project the UID is still unique. The old global
+// indexes rejected the second project's push as "invalid".
+func TestMigration0033ScopesExtUIDToProject(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "scope.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if sqlDB, err := db.DB(); err == nil {
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
+	// Same ext_uid in two different projects: both inserts must succeed.
+	for _, pid := range []uint64{1, 2} {
+		if err := db.Exec(`INSERT INTO "group"(project_id, ext_uid, title, priority, type) VALUES (?, 'same-uid', 'g', 0, 1)`, pid).Error; err != nil {
+			t.Fatalf("insert project %d: %v", pid, err)
+		}
+	}
+	// Same ext_uid twice inside one project: must be rejected.
+	if err := db.Exec(`INSERT INTO "group"(project_id, ext_uid, title, priority, type) VALUES (1, 'same-uid', 'dup', 0, 1)`).Error; err == nil {
+		t.Fatal("duplicate ext_uid inside one project should be rejected")
+	}
+	// Soft-deleted row does not block reuse within the project.
+	if err := db.Exec(`UPDATE "group" SET is_deleted = 1 WHERE project_id = 1 AND ext_uid = 'same-uid'`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO "group"(project_id, ext_uid, title, priority, type) VALUES (1, 'same-uid', 'reborn', 0, 1)`).Error; err != nil {
+		t.Fatalf("reuse after soft delete: %v", err)
+	}
+}
+
+// TestSQLiteOpenAllowsConcurrentWriters: opening through Open must configure
+// SQLite to wait for the write lock (busy_timeout + single writer connection),
+// so two concurrent transactions do not fail with "database is locked".
+func TestSQLiteOpenAllowsConcurrentWriters(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.DB.Driver = "sqlite"
+	cfg.DB.DSN = filepath.Join(t.TempDir(), "concurrent.db")
+	db, err := Open(cfg)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if sqlDB, err := db.DB(); err == nil {
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
+	if err := db.AutoMigrate(&model.Project{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs[i] = db.Transaction(func(tx *gorm.DB) error {
+				return tx.Create(&model.Project{Title: fmt.Sprintf("concurrent-%d", i)}).Error
+			})
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("concurrent writer %d failed: %v", i, err)
+		}
+	}
+	var n int64
+	if err := db.Model(&model.Project{}).Count(&n).Error; err != nil || n != 8 {
+		t.Errorf("projects = %d (err=%v), want 8", n, err)
+	}
+	// WAL mode is enabled for the file database.
+	var mode string
+	_ = db.Raw("PRAGMA journal_mode").Scan(&mode).Error
+	if !strings.EqualFold(mode, "wal") {
+		t.Logf("journal_mode = %q (expected wal)", mode)
 	}
 }

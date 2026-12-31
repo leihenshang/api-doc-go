@@ -5,9 +5,9 @@ package model
 // 详情页默认展示），本表承载用户保存的多条命名响应示例，可在 Web 与客户端间同步。
 type ApiReturnSample struct {
 	BaseModel
-	ProjectID    uint64 `gorm:"column:project_id;not null;index" json:"project_id"`
+	ProjectID    uint64 `gorm:"column:project_id;not null;index;uniqueIndex:uk_api_sample_project_ext_uid,priority:1,where:is_deleted = 0 AND ext_uid != ''" json:"project_id"`
 	ApiID        uint64 `gorm:"column:api_id;not null;index" json:"api_id"`
-	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_api_sample_ext_uid,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
+	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_api_sample_project_ext_uid,priority:2,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
 	LastChangeID int64  `gorm:"column:last_change_id;not null;default:0" json:"last_change_id"`
 	Name         string `gorm:"column:name;size:500;not null" json:"name"`
 	// SampleText 响应正文（JSON 文本，与 http_return_sample 同口径）。

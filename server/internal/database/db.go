@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"apidoc/internal/config"
 
@@ -30,6 +31,27 @@ func Open(cfg *config.Config) (*gorm.DB, error) {
 	return db, nil
 }
 
+// sqliteDSN adds busy_timeout / journal_mode pragmas and an immediate
+// transaction lock to a plain file DSN so concurrent writers wait for the lock
+// instead of failing immediately.
+//
+// _txlock=immediate matters: a deferred transaction that reads first and then
+// writes has to upgrade its lock, and SQLite returns SQLITE_BUSY at once
+// without consulting busy_timeout in that case (GORM's transactions read
+// before writing). BEGIN IMMEDIATE takes the write lock up front, where the
+// busy handler applies.
+func sqliteDSN(dsn string) string {
+	dsn = strings.TrimSpace(dsn)
+	if dsn == "" {
+		return dsn
+	}
+	params := "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	if strings.Contains(dsn, "?") {
+		return dsn + "&" + params
+	}
+	return dsn + "?" + params
+}
+
 // dialectorFor 根据配置返回对应 GORM 方言实现。
 func dialectorFor(cfg *config.Config) (gorm.Dialector, error) {
 	switch cfg.DB.Driver {
@@ -40,7 +62,7 @@ func dialectorFor(cfg *config.Config) (gorm.Dialector, error) {
 				return nil, fmt.Errorf("database: create sqlite dir: %w", err)
 			}
 		}
-		return sqlite.Open(cfg.DB.DSN), nil
+		return sqlite.Open(sqliteDSN(cfg.DB.DSN)), nil
 	case "postgres":
 		return postgres.Open(cfg.DB.DSN), nil
 	default:

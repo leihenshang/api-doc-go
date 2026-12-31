@@ -203,3 +203,48 @@ func TestUserLangPreference(t *testing.T) {
 		t.Fatalf("非法请求不应改动已存语言: %v %q", err, after.Lang)
 	}
 }
+
+// TestAddMemberUpdatesExistingPermission: re-adding an active member with an
+// explicit permission mask must update it instead of silently keeping the old
+// mask (the project-member page used POST /project/member to change roles).
+func TestAddMemberUpdatesExistingPermission(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newTestService(t)
+	admin, err := s.InitAdmin(ctx, "admin", "admin123")
+	if err != nil {
+		t.Fatalf("InitAdmin: %v", err)
+	}
+	proj, err := s.CreateProject(ctx, admin.ID, dto.ProjectCreateReq{Title: "perm-update"})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	bob, err := s.Register(ctx, dto.RegisterReq{Name: "bob2", Pwd: "p123456", RePwd: "p123456"})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := s.AddMember(ctx, admin.ID, admin.Type, dto.MemberAddReq{ProjectID: proj.ID, UserID: bob.ID, Permission: model.PermReadonly}); err != nil {
+		t.Fatalf("AddMember readonly: %v", err)
+	}
+	// 重复添加带新权限 → 必须生效。
+	if err := s.AddMember(ctx, admin.ID, admin.Type, dto.MemberAddReq{ProjectID: proj.ID, UserID: bob.ID, Permission: 7}); err != nil {
+		t.Fatalf("AddMember update: %v", err)
+	}
+	if got := s.MyPermission(ctx, bob.ID, bob.Type, proj.ID); got != 7 {
+		t.Fatalf("permission after re-add = %d, want 7", got)
+	}
+	// 权限位为 0 表示未指定：保持不变。
+	if err := s.AddMember(ctx, admin.ID, admin.Type, dto.MemberAddReq{ProjectID: proj.ID, UserID: bob.ID}); err != nil {
+		t.Fatalf("AddMember zero perm: %v", err)
+	}
+	if got := s.MyPermission(ctx, bob.ID, bob.Type, proj.ID); got != 7 {
+		t.Fatalf("zero permission changed the mask to %d", got)
+	}
+	// 负责人不能被降权。
+	if err := s.SetLeader(ctx, admin.ID, admin.Type, dto.SetLeaderReq{ProjectID: proj.ID, UserID: bob.ID}); err != nil {
+		t.Fatalf("SetLeader: %v", err)
+	}
+	if err := s.AddMember(ctx, admin.ID, admin.Type, dto.MemberAddReq{ProjectID: proj.ID, UserID: bob.ID, Permission: model.PermReadonly}); err == nil {
+		t.Fatal("demoting a leader through AddMember should be refused")
+	}
+}

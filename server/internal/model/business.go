@@ -13,9 +13,9 @@ const (
 type Doc struct {
 	BaseModel
 	UserID       uint64 `gorm:"column:user_id;not null;index" json:"user_id"`
-	ProjectID    uint64 `gorm:"column:project_id;not null;index" json:"project_id"`
+	ProjectID    uint64 `gorm:"column:project_id;not null;index;uniqueIndex:uk_doc_project_ext_uid,priority:1,where:is_deleted = 0 AND ext_uid != ''" json:"project_id"`
 	GroupID      uint64 `gorm:"column:group_id;not null;default:0;index" json:"group_id"`
-	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_doc_ext_uid,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
+	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_doc_project_ext_uid,priority:2,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
 	LastChangeID int64  `gorm:"column:last_change_id;not null;default:0" json:"last_change_id"`
 	Title        string `gorm:"column:title;size:100;not null" json:"title"`
 	Content      string `gorm:"column:content;type:text;not null" json:"content"`
@@ -35,9 +35,9 @@ func (Doc) TableName() string { return "doc" }
 type FieldMapping struct {
 	BaseModel
 	// ExtUID 同步身份（客户端生成的 UUID）；LastChangeID 为该条目当前版本。
-	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_field_mapping_ext_uid,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
+	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_field_mapping_project_ext_uid,priority:2,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
 	LastChangeID int64  `gorm:"column:last_change_id;not null;default:0" json:"last_change_id"`
-	ProjectID    uint64 `gorm:"column:project_id;not null;index" json:"project_id"`
+	ProjectID    uint64 `gorm:"column:project_id;not null;index;uniqueIndex:uk_field_mapping_project_ext_uid,priority:1,where:is_deleted = 0 AND ext_uid != ''" json:"project_id"`
 	Field        string `gorm:"column:field;size:100;not null" json:"field"`
 	Type         string `gorm:"column:type;size:100;not null" json:"type"`
 	Description  string `gorm:"column:description;size:100" json:"description"`

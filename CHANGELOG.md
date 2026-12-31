@@ -2,6 +2,10 @@
 
 ## 未发布
 
+- 修复：`POST /api/project/member` 对已是活跃成员的账号只复活记录、忽略新的权限位，权限管理里改角色不生效；现显式权限位（非 0）会更新成员权限（负责人不可借添加降权）
+- 修复：同步实体 `ext_uid` 唯一索引为全库全局，两个项目（集合）使用相同客户端 UID 时第二个项目写入被唯一约束拒绝（表现为推送 `invalid`/新建失败）；新增迁移 `0033_ext_uid_project_scope`（sqlite/postgres），唯一索引改为按 `(project_id, ext_uid)` 隔离
+- 修复：SQLite 未配置 `busy_timeout`/WAL 且事务以 deferred 模式先读后写，多用户并发推送时锁升级立即 `database is locked` 并被笼统归为 `rejected: invalid`（数据静默丢失）；`database.Open` 为 SQLite DSN 追加 `busy_timeout(10000)` + `journal_mode(WAL)` + `_txlock=immediate`
+- 测试：新增成员权限更新、`ext_uid` 跨项目唯一性与 SQLite 并发写入回归用例
 - 新增：根管理员「系统数据」页与接口（`GET /api/user/admin/system/export`、`POST /api/user/admin/system/import`）：全量业务表 + uploads 资源文件导出为 ZIP（`manifest.json` + `files/`，可 AES-256-GCM 加密），支持空库导入与 `replace` 清空覆盖（单事务、校验和校验、修正自增序列），兼容旧版 JSON 包导入，用于备份与 SQLite ↔ PostgreSQL 跨库迁移
 - 新增：MCP JSON-RPC 端点 `POST /mcp`（PAT 鉴权，按令牌所属用户的项目权限调用）
 - 新增：个人中心「MCP」tab：默认 MCP 令牌（作用域 `*`，眼睛图标显隐明文）、带 JSON 着色的配置示例一键复制、按「我负责的项目」设置 MCP 访问权限（主开关默认开启=读写/关闭=只读，另可关闭整个项目的 MCP；只读拒写、关闭拒读写）、MCP 调用记录查询（迁移 0032）

@@ -32,8 +32,8 @@ const (
 // 环境只影响项目变量的取值与展示，不改写任何接口数据。
 type VariableEnv struct {
 	BaseModel
-	ProjectID uint64 `gorm:"column:project_id;not null;index;uniqueIndex:uk_var_env_name,where:is_deleted = 0" json:"project_id"`
-	ExtUID    string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_var_env_ext_uid,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
+	ProjectID uint64 `gorm:"column:project_id;not null;index;uniqueIndex:uk_var_env_name,where:is_deleted = 0;uniqueIndex:uk_var_env_project_ext_uid,priority:1,where:is_deleted = 0 AND ext_uid != ''" json:"project_id"`
+	ExtUID    string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_var_env_project_ext_uid,priority:2,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
 	// LastChangeID 为该条目当前版本（同步冲突检测用）。
 	LastChangeID int64 `gorm:"column:last_change_id;not null;default:0" json:"last_change_id"`
 	// Name 与 ProjectID 组成复合唯一索引 uk_var_env_name（迁移 0007 已建，模型 tag 保持一致）。
@@ -55,11 +55,11 @@ func (VariableEnv) TableName() string { return "variable_env" }
 type Variable struct {
 	BaseModel
 	// ExtUID 同步身份（客户端生成的 UUID）；LastChangeID 为该条目当前版本。
-	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_variable_ext_uid,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
+	ExtUID       string `gorm:"column:ext_uid;size:64;uniqueIndex:uk_variable_project_ext_uid,priority:2,where:is_deleted = 0 AND ext_uid != ''" json:"ext_uid"`
 	LastChangeID int64  `gorm:"column:last_change_id;not null;default:0" json:"last_change_id"`
 	Scope        int8   `gorm:"column:scope;not null;default:1;uniqueIndex:uk_variable_key,priority:1,where:is_deleted = 0 AND scope <> 3" json:"scope"`
 	// ProjectID 请求级/项目级必填（同属一个项目）。
-	ProjectID uint64 `gorm:"column:project_id;not null;default:0;uniqueIndex:uk_variable_key,priority:2,where:is_deleted = 0 AND scope <> 3;index:idx_variable_scope,priority:1" json:"project_id"`
+	ProjectID uint64 `gorm:"column:project_id;not null;default:0;uniqueIndex:uk_variable_key,priority:2,where:is_deleted = 0 AND scope <> 3;uniqueIndex:uk_variable_project_ext_uid,priority:1,where:is_deleted = 0 AND ext_uid != '';index:idx_variable_scope,priority:1" json:"project_id"`
 	// ApiID 仅请求级（scope=1）填接口 id，其余为 0。
 	ApiID uint64 `gorm:"column:api_id;not null;default:0;uniqueIndex:uk_variable_key,priority:3,where:is_deleted = 0 AND scope <> 3;index:idx_variable_scope,priority:2" json:"api_id"`
 	// EnvID 仅项目级生效：0 = 通用兜底，>0 = 绑定某环境。

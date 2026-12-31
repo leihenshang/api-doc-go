@@ -154,6 +154,14 @@ func (s *Service) AddMember(ctx context.Context, operatorID uint64, typ int8, re
 	if err != nil {
 		return err
 	}
+	// 已存在成员：重复「添加」带权限位时按新权限更新（幂等写入），权限位为 0
+	// 表示未指定、保持不变；负责人权限固定为全部，不允许借此降权。
+	if req.Permission != 0 && req.Permission != m.Permission {
+		if m.IsLeader == 1 && req.Permission != model.PermAll {
+			return newBiz(errcode.CodeParamError, "项目负责人权限固定为全部，不能调整")
+		}
+		m.Permission = req.Permission
+	}
 	m.IsDeleted = model.IsDeletedNo
 	return s.repo.SaveMember(ctx, m)
 }
